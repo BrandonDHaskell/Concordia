@@ -94,6 +94,7 @@ type pageData struct {
 	Title       string
 	Columns     bool
 	LayoutQuery string // query string for the layout toggle
+	Degraded    []store.CalendarStatus
 	Chips       chipSet
 	Agenda      agendaData
 	Days        []dayColumns
@@ -188,11 +189,17 @@ func (s *Server) renderWeb(w http.ResponseWriter, r *http.Request, tmpl string) 
 		shown = append(shown, row)
 	}
 
+	degraded, err := s.cfg.Store.FailingCalendars(r.Context())
+	if err != nil {
+		s.log.Warn("web: failing-calendars query", "err", err)
+	}
+
 	conflicts := markConflicts(shown)
 	data := pageData{
 		Title:       "Concordia",
 		Columns:     f.Layout == "columns",
 		LayoutQuery: f.toggled("layout", "columns").query(),
+		Degraded:    degraded,
 		Chips:       s.buildChips(f, tagSet),
 	}
 	if data.Columns {

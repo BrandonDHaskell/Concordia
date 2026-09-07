@@ -123,6 +123,43 @@ func (s *Store) CalendarByID(ctx context.Context, id int64) (model.Calendar, err
 	return cals[0], nil
 }
 
+// CalendarStatus is a calendar's sync health, for the web view.
+type CalendarStatus struct {
+	Name       string
+	LastError  string
+	LastSyncAt time.Time
+}
+
+// FailingCalendars returns enabled calendars whose last sync recorded an error,
+// so the web view can surface a degraded calendar instead of failing silently.
+func (s *Store) FailingCalendars(ctx context.Context) ([]CalendarStatus, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT c.display_name, c.last_error, COALESCE(c.last_sync_at, '')
+		FROM calendars c
+		JOIN accounts a ON a.id = c.account_id
+		WHERE c.enabled = 1 AND a.enabled = 1
+		  AND c.last_error IS NOT NULL AND c.last_error != ''
+		ORDER BY c.display_name`)
+	if err != nil {
+		return nil, fmt.Errorf("store: list failing calendars: %w", err)
+	}
+	defer rows.Close()
+
+	var out []CalendarStatus
+	for rows.Next() {
+		var cs CalendarStatus
+		var lastSync string
+		if err := rows.Scan(&cs.Name, &cs.LastError, &lastSync); err != nil {
+			return nil, err
+		}
+		if lastSync != "" {
+			cs.LastSyncAt, _ = time.Parse(timeLayout, lastSync)
+		}
+		out = append(out, cs)
+	}
+	return out, rows.Err()
+}
+
 // EnabledAccounts returns every enabled account, keyed by id, for the scheduler
 // to resolve a calendar's provider and owner.
 func (s *Store) EnabledAccounts(ctx context.Context) (map[int64]model.Account, error) {

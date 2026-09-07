@@ -15,9 +15,15 @@ cp deploy/config.example.toml config.toml
 $EDITOR config.toml
 make migrate
 bin/concordiad auth google --account Gmail        # or: auth graph --account "..."
-bin/concordiad sync-once   --account Gmail
-bin/concordiad occurrences --view no-work
+bin/concordiad                                    # the daemon: serves + syncs on a timer
 ```
+
+`concordiad` with no arguments runs the daemon: it serves the web view, CalDAV,
+and ICS feeds, and the built-in scheduler polls each authorized calendar on its
+own jittered interval (`[sync]` in config; `enabled = false` to sync only with
+`concordiad sync-once`). A calendar that keeps failing is logged degraded and
+its error shows on the web view. `concordiad occurrences [--view …]` prints the
+current agenda from the terminal.
 
 ## Filtering
 
