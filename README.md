@@ -21,8 +21,11 @@ bin/concordiad                                    # the daemon: serves + syncs o
 `concordiad` with no arguments runs the daemon: it serves the web view, CalDAV,
 and ICS feeds, and the built-in scheduler polls each authorized calendar on its
 own jittered interval (`[sync]` in config; `enabled = false` to sync only with
-`concordiad sync-once`). A calendar that keeps failing is logged degraded and
-its error shows on the web view. `concordiad occurrences [--view …]` prints the
+`concordiad sync-once`). Between deltas, each calendar does a full sync of the
+rolling window at startup and every `full_resync` (default 24h). That moves the
+window forward for unchanged recurring events and applies changed rules or
+redaction to everything already stored. A calendar that keeps failing is logged
+degraded and its error shows on the web view. `concordiad occurrences [--view …]` prints the
 current agenda from the terminal.
 
 ## Filtering

@@ -40,6 +40,7 @@ func buildScheduler(cfg *config.Config, st *store.Store, log *slog.Logger) (*syn
 			MaxBackoff:    cfg.Sync.MaxBackoff.Duration(),
 			DegradedAfter: cfg.Sync.DegradedAfter,
 			Rescan:        cfg.Sync.Rescan.Duration(),
+			FullResync:    cfg.Sync.FullResync.Duration(),
 		},
 		Log: log,
 	}, nil

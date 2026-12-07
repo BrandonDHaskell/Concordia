@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -255,4 +256,60 @@ func has(ss []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// An unchanged infinite series only gets occurrences in a newly reached part
+// of the window from a full sync; an incremental sync with no changes leaves
+// the stale set alone. This is why the scheduler runs a periodic full sync.
+func TestCalendarFullSyncSlidesWindow(t *testing.T) {
+	sy, ctx, cal := newSyncer(t)
+	p := &scriptedProvider{steps: []step{
+		{delta: provider.Delta{Changed: []provider.RawEvent{
+			changed("rec1", weeklyMaster), changed("d1", oneShot),
+		}}, token: "SYNC1"},
+		{delta: provider.Delta{}, token: "SYNC2"},
+		// Full sync over the new window: the dentist visit is in the past
+		// and no longer returned.
+		{delta: provider.Delta{Changed: []provider.RawEvent{changed("rec1", weeklyMaster)}}, token: "SYNC3"},
+	}}
+	run := func(token string) Result {
+		t.Helper()
+		cal.SyncToken = token
+		res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon")
+		if err != nil {
+			t.Fatalf("sync from %q: %v", token, err)
+		}
+		return res
+	}
+
+	run("")
+	september := []string{"2026-09-07", "2026-09-11", "2026-09-14", "2026-09-21", "2026-09-28"}
+	if got := occurrenceDates(t, sy.Store, ctx, cal.ID); !slices.Equal(got, september) {
+		t.Fatalf("initial occurrences = %v, want %v", got, september)
+	}
+
+	sy.Window = model.Window{
+		Start: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+	}
+
+	if res := run("SYNC1"); res.FullResync {
+		t.Errorf("incremental sync reported FullResync")
+	}
+	if got := occurrenceDates(t, sy.Store, ctx, cal.ID); !slices.Equal(got, september) {
+		t.Fatalf("incremental sync changed occurrences: %v", got)
+	}
+
+	res := run("")
+	if !res.FullResync || res.Deleted != 1 {
+		t.Errorf("full sync res = %+v, want FullResync with d1 reconciled away", res)
+	}
+	october := []string{"2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26"}
+	if got := occurrenceDates(t, sy.Store, ctx, cal.ID); !slices.Equal(got, october) {
+		t.Errorf("after full sync occurrences = %v, want %v", got, october)
+	}
+	cals, _ := sy.Store.Calendars(ctx, cal.AccountID)
+	if cals[0].SyncToken != "SYNC3" {
+		t.Errorf("token = %q, want SYNC3 stored with the full sync", cals[0].SyncToken)
+	}
 }

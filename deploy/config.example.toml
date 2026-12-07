@@ -26,6 +26,7 @@ jitter         = "10s"   # random spread so calendars do not all fire at once
 max_backoff    = "15m"   # cap on the exponential backoff after failures
 degraded_after = 5       # consecutive failures before a calendar is logged degraded
 rescan         = "5m"    # how often to notice newly authorized accounts
+full_resync    = "24h"   # re-fetch each calendar's whole window (slides it forward)
 
 [[account]]
 person   = "brandon"

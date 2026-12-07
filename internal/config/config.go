@@ -52,6 +52,9 @@ type Sync struct {
 	MaxBackoff    Duration `toml:"max_backoff"`    // cap on backoff after failures
 	DegradedAfter int      `toml:"degraded_after"` // consecutive failures before "degraded"
 	Rescan        Duration `toml:"rescan"`         // how often to re-list calendars
+	// FullResync is how often each calendar re-fetches its whole window
+	// instead of a delta, which slides the window forward.
+	FullResync Duration `toml:"full_resync"`
 }
 
 // SchedulerEnabled reports whether the background scheduler should run.
@@ -211,10 +214,14 @@ func (c *Config) validate() error {
 	}
 	for name, d := range map[string]Duration{
 		"interval": c.Sync.Interval, "max_backoff": c.Sync.MaxBackoff, "rescan": c.Sync.Rescan,
+		"full_resync": c.Sync.FullResync,
 	} {
 		if d.Duration() < 0 {
 			return fmt.Errorf("[sync]: %s must not be negative", name)
 		}
+	}
+	if fr, iv := c.Sync.FullResync.Duration(), c.Sync.Interval.Duration(); fr > 0 && iv > 0 && fr < iv {
+		return fmt.Errorf("[sync]: full_resync (%s) must not be shorter than interval (%s)", fr, iv)
 	}
 	seenRef := make(map[string]bool, len(c.Accounts))
 	for i, a := range c.Accounts {

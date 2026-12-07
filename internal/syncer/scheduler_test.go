@@ -2,6 +2,7 @@ package syncer
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -424,5 +425,114 @@ func TestSchedulerHonorsRetryAfterAcrossAccount(t *testing.T) {
 	}
 	if len(p.calls) != 2 {
 		t.Errorf("calls for %d calendars, want 2 (both resume after the hold)", len(p.calls))
+	}
+}
+
+// tokenRecorder records the token each Sync call received and when, and can
+// fail chosen calls.
+type tokenRecorder struct {
+	mu     sync.Mutex
+	tokens []string
+	at     []time.Time
+	failAt map[int]bool // 0-based call indexes that return an error
+}
+
+func (p *tokenRecorder) Sync(_ context.Context, _ model.Calendar, token string) (provider.Delta, string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	i := len(p.tokens)
+	p.tokens = append(p.tokens, token)
+	p.at = append(p.at, time.Now())
+	if p.failAt[i] {
+		return provider.Delta{}, "", errors.New("transient")
+	}
+	return provider.Delta{}, fmt.Sprintf("T%d", i), nil
+}
+
+func (p *tokenRecorder) snapshot() ([]string, []time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.tokens...), append([]time.Time(nil), p.at...)
+}
+
+func runScheduler(t *testing.T, s *store.Store, p provider.Provider, cfg SchedulerConfig, d time.Duration) {
+	t.Helper()
+	sc := &Scheduler{
+		Store:     s,
+		Provider:  func(context.Context, model.Account) (provider.Provider, error) { return p, nil },
+		Normalize: normalize.Event,
+		Config:    cfg,
+		Log:       discardLog(),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- sc.Run(ctx) }()
+	time.Sleep(d)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+}
+
+func TestSchedulerPeriodicFullSync(t *testing.T) {
+	s, _, cal := schedulerFixture(t)
+	// A stored token from an earlier run: the first sync after startup must
+	// still be full.
+	seedToken(t, s, cal.ID, "OLD")
+
+	const fullEvery = 80 * time.Millisecond
+	p := &tokenRecorder{}
+	runScheduler(t, s, p, SchedulerConfig{
+		Interval: 5 * time.Millisecond, Jitter: -1, Rescan: time.Hour, FullResync: fullEvery,
+	}, 4*fullEvery)
+
+	tokens, at := p.snapshot()
+	if len(tokens) < 5 || tokens[0] != "" {
+		t.Fatalf("tokens = %v, want a full (empty-token) first sync and several more", tokens)
+	}
+	var fulls []time.Time
+	for i, tok := range tokens {
+		if tok == "" {
+			fulls = append(fulls, at[i])
+		} else if i > 0 && tok != fmt.Sprintf("T%d", i-1) {
+			t.Errorf("call %d got token %q, want the previous call's T%d", i, tok, i-1)
+		}
+	}
+	if len(fulls) < 2 {
+		t.Fatalf("full syncs = %d, want a repeat after FullResync", len(fulls))
+	}
+	for i := 1; i < len(fulls); i++ {
+		if gap := fulls[i].Sub(fulls[i-1]); gap < fullEvery {
+			t.Errorf("full syncs %v apart, want at least %v", gap, fullEvery)
+		}
+	}
+}
+
+func TestSchedulerFailedFullSyncStaysDue(t *testing.T) {
+	s, _, cal := schedulerFixture(t)
+	seedToken(t, s, cal.ID, "OLD")
+	p := &tokenRecorder{failAt: map[int]bool{0: true, 1: true}}
+	runScheduler(t, s, p, SchedulerConfig{
+		Interval: 5 * time.Millisecond, Jitter: -1, MaxBackoff: 10 * time.Millisecond,
+		Rescan: time.Hour, FullResync: time.Hour,
+	}, 150*time.Millisecond)
+
+	tokens, _ := p.snapshot()
+	if len(tokens) < 4 {
+		t.Fatalf("tokens = %v, want at least 4 calls", tokens)
+	}
+	// Calls 0 and 1 fail, so call 2 is still the full sync; call 3 resumes
+	// from call 2's token.
+	if tokens[0] != "" || tokens[1] != "" || tokens[2] != "" || tokens[3] != "T2" {
+		t.Errorf("tokens = %v, want [\"\" \"\" \"\" T2 ...]", tokens[:4])
+	}
+}
+
+func seedToken(t *testing.T, s *store.Store, calID int64, token string) {
+	t.Helper()
+	if err := s.WithTx(context.Background(), func(tx *sql.Tx) error {
+		return s.SetSyncToken(context.Background(), tx, calID, token, time.Now())
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

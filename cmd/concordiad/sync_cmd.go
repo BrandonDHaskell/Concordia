@@ -19,6 +19,7 @@ func runSyncOnce(ctx context.Context, args []string, log *slog.Logger) error {
 	configPath := fs.String("config", "config.toml", "path to the TOML config file")
 	account := fs.String("account", "", "config account name (or credential ref) to sync")
 	calendarID := fs.String("calendar", "", "restrict to one calendar by remote id")
+	full := fs.Bool("full", false, "ignore stored sync tokens and re-fetch the whole window")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -80,11 +81,15 @@ func runSyncOnce(ctx context.Context, args []string, log *slog.Logger) error {
 		if !cal.Enabled || (*calendarID != "" && cal.RemoteID != *calendarID) {
 			continue
 		}
+		if *full {
+			cal.SyncToken = ""
+		}
 		res, err := sy.Calendar(ctx, prov, normalize.Event, cal, acct.Provider, row.Person)
 		if err != nil {
 			failed++
-			log.Error("calendar sync failed", "calendar", cal.RemoteID, "err", err)
-			if serr := st.SetCalendarError(ctx, cal.ID, err.Error()); serr != nil {
+			msg := syncer.ScrubError(err)
+			log.Error("calendar sync failed", "calendar", cal.RemoteID, "err", msg)
+			if serr := st.SetCalendarError(ctx, cal.ID, msg); serr != nil {
 				log.Error("recording calendar error", "calendar", cal.RemoteID, "err", serr)
 			}
 			continue

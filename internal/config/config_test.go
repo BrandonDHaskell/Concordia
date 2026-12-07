@@ -310,6 +310,38 @@ degraded_after = 3
 	}
 }
 
+func TestSyncFullResync(t *testing.T) {
+	tests := []struct {
+		name    string
+		body    string
+		want    time.Duration
+		wantErr bool
+	}{
+		{name: "unset takes the scheduler default", body: "", want: 0},
+		{name: "explicit", body: `full_resync = "12h"`, want: 12 * time.Hour},
+		{name: "negative", body: `full_resync = "-1h"`, wantErr: true},
+		{name: "shorter than interval", body: "interval = \"5m\"\nfull_resync = \"1m\"", wantErr: true},
+		{name: "equal to interval", body: "interval = \"5m\"\nfull_resync = \"5m\"", want: 5 * time.Minute},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Load(writeConfig(t, serverOK+"\n[sync]\n"+tt.body+"\n"))
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("want a validation error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if got := cfg.Sync.FullResync.Duration(); got != tt.want {
+				t.Errorf("full_resync = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestServeTimezone(t *testing.T) {
 	cfg, err := Load(writeConfig(t, serverOK+"\n[serve]\ntimezone = \"America/Los_Angeles\"\n"))
 	if err != nil {

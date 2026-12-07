@@ -1,7 +1,7 @@
 // Package syncer runs one calendar through the pipeline: provider delta,
 // normalize, persist, expand. It performs the writes of one sync in a single
 // transaction so the new sync token lands with the data it describes
-// (invariant 9). Scheduling, backoff, and jitter are not here yet.
+// (invariant 9). Scheduler drives it on a timer.
 package syncer
 
 import (
@@ -45,6 +45,11 @@ type Syncer struct {
 // Calendar syncs one calendar. providerKind selects the normalizer path; owner
 // is stamped on every occurrence. On a provider error nothing is written and
 // the caller should record it with store.SetCalendarError.
+//
+// A sync that starts from an empty cal.SyncToken is a full sync: the provider
+// returns everything in the current window, so it is reconciled like a 410
+// resync (stored events absent from it are tombstoned) and every series is
+// re-expanded. Clearing the token is how a caller slides the window forward.
 func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normalizer, cal model.Calendar, providerKind, owner string) (Result, error) {
 	log := s.log().With("calendar_id", cal.RemoteID)
 
@@ -68,7 +73,7 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 	res := Result{
 		Changed:    len(delta.Changed),
 		Deleted:    len(delta.Deleted),
-		FullResync: delta.FullResync,
+		FullResync: delta.FullResync || cal.SyncToken == "",
 		NextToken:  next,
 	}
 
@@ -89,7 +94,7 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 			}
 		}
 
-		if delta.FullResync {
+		if res.FullResync {
 			extra, err := s.reconcile(ctx, tx, cal.ID, normalized, touched)
 			if err != nil {
 				return err

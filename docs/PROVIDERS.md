@@ -68,12 +68,20 @@ directory out of any backup set.
 ```
 concordiad sync-once --account Gmail            # all of the account's calendars
 concordiad sync-once --account Gmail --calendar brandon@example.com
+concordiad sync-once --account Gmail --full     # ignore the token, re-fetch the window
 ```
 
 `sync-once` pulls the delta, normalizes and stores events, and rebuilds
 occurrences for the rolling window, all in one transaction per calendar. It
 advances the stored sync token, so the next run only sees changes. The daemon
-will do this on a schedule in a later milestone.
+does the same on a schedule.
+
+A delta only carries changed events, so it never moves the window. A full sync
+(`--full`, or the daemon's `[sync] full_resync`, default 24h) re-fetches the
+whole current window: it re-expands every series to the new window edge, picks
+up events that were beyond the edge at the last full sync, and tombstones stored
+events the provider no longer returns for the window (including ones that have
+fallen behind it).
 
 ### Notes and traps
 
@@ -130,6 +138,9 @@ account's calendars are discovered.
 - A `410` (`syncStateNotFound`) means the token is stale: Concordia clears it
   and does a full `calendarView/delta` over the window automatically.
 - `@removed` items and `isCancelled` events become tombstones.
+- The `startDateTime`/`endDateTime` range is fixed when the first delta token
+  is issued, and later deltas never leave it. The periodic full sync is what
+  moves Graph's range forward.
 - Times are requested with `Prefer: outlook.timezone="UTC"` and stored as UTC
   instants. Graph occurrences are never re-expanded, so the original zone name
   is not retained.
