@@ -6,6 +6,7 @@
 //	concordiad auth <google|graph> --account …  authorize an account
 //	concordiad sync-once --account <name>       run one sync pass for an account (--full: whole window)
 //	concordiad occurrences [--view …] […]       list materialized occurrences
+//	concordiad backup [--out dir] [--keep 7]     snapshot the database and prune old copies
 package main
 
 import (
@@ -36,6 +37,9 @@ func main() {
 			return
 		case "occurrences":
 			exitOn(log, "occurrences failed", runOccurrences(context.Background(), args[1:], log))
+			return
+		case "backup":
+			exitOn(log, "backup failed", runBackup(context.Background(), args[1:], log))
 			return
 		}
 	}
