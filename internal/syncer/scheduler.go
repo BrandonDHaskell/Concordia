@@ -26,6 +26,7 @@ type SchedulerConfig struct {
 	MaxBackoff    time.Duration // cap on exponential backoff (default 15m)
 	DegradedAfter int           // consecutive failures before "degraded" (default 5)
 	Rescan        time.Duration // how often to re-list calendars (default 5m)
+	FullResync    time.Duration // how often to re-fetch the whole window (default 24h)
 }
 
 func (c SchedulerConfig) withDefaults() SchedulerConfig {
@@ -45,6 +46,9 @@ func (c SchedulerConfig) withDefaults() SchedulerConfig {
 	}
 	if c.Rescan <= 0 {
 		c.Rescan = 5 * time.Minute
+	}
+	if c.FullResync <= 0 {
+		c.FullResync = 24 * time.Hour
 	}
 	return c
 }
@@ -138,7 +142,12 @@ func (sc *Scheduler) Run(ctx context.Context) error {
 	}
 }
 
-// calendarLoop polls one calendar until ctx is cancelled. provCtx is the
+// calendarLoop polls one calendar until ctx is cancelled. Its first sync, and
+// one every cfg.FullResync after that, is a full sync of the current window:
+// deltas only carry changed events, so without it unchanged recurring series
+// stop at the old window edge and Graph's delta range stays where the first
+// token pinned it. The schedule lives in memory, so a restart starts with a
+// full sync, which is cheap. provCtx is the
 // scheduler's own context: a provider is shared by every calendar of its
 // account, and oauth2 uses its construction context for token refreshes, so it
 // must outlive any single calendar's loop.
@@ -146,6 +155,7 @@ func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerCon
 	log := sc.log().With("calendar_id", cal.RemoteID, "account", acct.DisplayName)
 	delay := jitter(cfg.Jitter) // initial spread so N calendars do not fire together
 	failures := 0
+	var fullDue time.Time // zero: the first sync is full
 
 	for {
 		select {
@@ -158,7 +168,8 @@ func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerCon
 			continue
 		}
 
-		n, err := sc.syncOnce(ctx, provCtx, cal.ID, acct)
+		full := !time.Now().Before(fullDue)
+		res, err := sc.syncOnce(ctx, provCtx, cal.ID, acct, full)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -185,22 +196,33 @@ func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerCon
 			log.Info("calendar recovered", "after_failures", failures)
 		}
 		failures = 0
-		if n > 0 {
+		if full {
+			// Only a successful full sync reschedules; a failed one stays due.
+			fullDue = time.Now().Add(cfg.FullResync)
+			log.Info("calendar window resynced", "events", res.Changed,
+				"reconciled_away", res.Deleted, "occurrences", res.Occurrences)
+		} else if n := res.Changed + res.Deleted; n > 0 {
 			log.Info("calendar changes applied", "count", n)
 		}
 		delay = cfg.Interval + jitter(cfg.Jitter)
 	}
 }
 
-func (sc *Scheduler) syncOnce(ctx, provCtx context.Context, calID int64, acct model.Account) (int, error) {
+// syncOnce runs one sync of a calendar. full discards the stored token so the
+// provider re-fetches the whole current window; the new token is still written
+// in the same transaction as the data.
+func (sc *Scheduler) syncOnce(ctx, provCtx context.Context, calID int64, acct model.Account, full bool) (Result, error) {
 	cal, err := sc.Store.CalendarByID(ctx, calID)
 	if err != nil {
-		return 0, err
+		return Result{}, err
+	}
+	if full {
+		cal.SyncToken = ""
 	}
 
 	prov, err := sc.provider(provCtx, acct)
 	if err != nil {
-		return 0, fmt.Errorf("provider: %w", err)
+		return Result{}, fmt.Errorf("provider: %w", err)
 	}
 
 	sy := &Syncer{
@@ -218,9 +240,9 @@ func (sc *Scheduler) syncOnce(ctx, provCtx context.Context, calID int64, acct mo
 			// provider a sibling calendar has already rebuilt alone.
 			sc.provCache.CompareAndDelete(acct.ID, prov)
 		}
-		return 0, err
+		return Result{}, err
 	}
-	return res.Changed + res.Deleted, nil
+	return res, nil
 }
 
 func (sc *Scheduler) provider(ctx context.Context, acct model.Account) (provider.Provider, error) {
