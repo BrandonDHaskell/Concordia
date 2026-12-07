@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"golang.org/x/oauth2"
 
@@ -22,6 +23,17 @@ import (
 // a new one, which reloads the token from disk (for example after
 // "concordiad auth" was re-run).
 var ErrUnauthorized = errors.New("provider: credentials rejected")
+
+// ThrottledError reports that the remote told the caller to wait RetryAfter
+// before trying again. Graph throttles per mailbox, so a caller should hold off
+// every calendar of the account, not only the one that saw the error.
+type ThrottledError struct {
+	RetryAfter time.Duration
+}
+
+func (e *ThrottledError) Error() string {
+	return fmt.Sprintf("provider: throttled, retry after %s", e.RetryAfter)
+}
 
 // ClassifyAuth wraps err with ErrUnauthorized when it stems from a failed
 // OAuth token refresh, and returns it unchanged otherwise.

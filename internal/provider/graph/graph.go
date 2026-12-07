@@ -26,7 +26,10 @@ const (
 	defaultCallTimeout = 30 * time.Second
 	defaultMaxRetries  = 5
 	defaultMinWait     = time.Second
-	defaultMaxWait     = 2 * time.Minute
+	// defaultMaxWait is the longest Retry-After the provider sleeps through
+	// inline. A longer one is handed to the caller as a ThrottledError rather
+	// than holding a sync call open for minutes.
+	defaultMaxWait = 2 * time.Minute
 )
 
 // errSyncTokenExpired is Graph's "the delta token is too old" (HTTP 410),
@@ -228,8 +231,10 @@ func (p *Provider) getRaw(ctx context.Context, u string) ([]byte, error) {
 		if !retry {
 			return body, nil
 		}
-		if attempt >= p.maxRetries {
-			return nil, fmt.Errorf("graph: still throttled after %d retries", attempt)
+		// Retry-After is honored exactly: when it is too long to wait out here,
+		// or retries are spent, the caller gets the full wait to respect.
+		if wait > p.maxWait || attempt >= p.maxRetries {
+			return nil, fmt.Errorf("graph: throttled after %d retries: %w", attempt, &provider.ThrottledError{RetryAfter: wait})
 		}
 		p.log.Warn("graph throttled, backing off", "wait", wait.String())
 		select {
@@ -282,33 +287,27 @@ func (p *Provider) attempt(ctx context.Context, u string) (body []byte, retry bo
 	}
 }
 
-// retryAfter parses a Retry-After header (delta seconds or HTTP date) and
-// clamps it to [minWait, maxWait]. A missing or unparseable value backs off by
-// five times minWait.
+// retryAfter parses a Retry-After header (delta seconds or HTTP date), with
+// minWait as a floor. There is no ceiling: Graph's value is a minimum and
+// waiting less violates it. A missing or unparseable value backs off by five
+// times minWait.
 func (p *Provider) retryAfter(h string) time.Duration {
 	fallback := 5 * p.minWait
 	h = strings.TrimSpace(h)
 	if h == "" {
-		return p.clampWait(fallback)
+		return p.floorWait(fallback)
 	}
 	if secs, err := strconv.Atoi(h); err == nil {
-		return p.clampWait(time.Duration(secs) * time.Second)
+		return p.floorWait(time.Duration(secs) * time.Second)
 	}
 	if t, err := http.ParseTime(h); err == nil {
-		return p.clampWait(time.Until(t))
+		return p.floorWait(time.Until(t))
 	}
-	return p.clampWait(fallback)
+	return p.floorWait(fallback)
 }
 
-func (p *Provider) clampWait(d time.Duration) time.Duration {
-	switch {
-	case d < p.minWait:
-		return p.minWait
-	case d > p.maxWait:
-		return p.maxWait
-	default:
-		return d
-	}
+func (p *Provider) floorWait(d time.Duration) time.Duration {
+	return max(d, p.minWait)
 }
 
 // deltaToken extracts the $deltatoken value from an @odata.deltaLink URL.

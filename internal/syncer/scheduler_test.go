@@ -354,3 +354,75 @@ func TestSchedulerRebuildsProviderAfterAuthFailure(t *testing.T) {
 		t.Errorf("provider built %d times, want a rebuild after the auth failure", builds.Load())
 	}
 }
+
+// throttledProvider reports a Retry-After on the first call for any calendar
+// and records when each later call happens.
+type throttledProvider struct {
+	mu        sync.Mutex
+	throttled bool
+	retry     time.Duration
+	calls     map[string][]time.Time
+}
+
+func (p *throttledProvider) Sync(_ context.Context, cal model.Calendar, _ string) (provider.Delta, string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.calls[cal.RemoteID] = append(p.calls[cal.RemoteID], time.Now())
+	if !p.throttled {
+		p.throttled = true
+		return provider.Delta{}, "", fmt.Errorf("graph: %w", &provider.ThrottledError{RetryAfter: p.retry})
+	}
+	return provider.Delta{}, "TOKEN1", nil
+}
+
+func TestSchedulerHonorsRetryAfterAcrossAccount(t *testing.T) {
+	s, acct, _ := schedulerFixture(t)
+	if _, err := s.UpsertCalendar(context.Background(), model.Calendar{
+		AccountID: acct.ID, RemoteID: "family", DisplayName: "Family", Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	const retry = 150 * time.Millisecond
+	p := &throttledProvider{retry: retry, calls: map[string][]time.Time{}}
+	sc := &Scheduler{
+		Store:     s,
+		Provider:  func(context.Context, model.Account) (provider.Provider, error) { return p, nil },
+		Normalize: normalize.Event,
+		// Backoff and interval are far shorter than Retry-After, so only the
+		// hold can explain a gap of retry or more.
+		Config: SchedulerConfig{Interval: 5 * time.Millisecond, Jitter: -1, MaxBackoff: 5 * time.Millisecond, Rescan: time.Hour},
+		Log:    discardLog(),
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- sc.Run(ctx) }()
+
+	time.Sleep(3 * retry)
+	cancel()
+	<-done
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var first time.Time
+	for _, ts := range p.calls {
+		if first.IsZero() || ts[0].Before(first) {
+			first = ts[0]
+		}
+	}
+	// A sibling's request already in flight when the throttle lands cannot be
+	// recalled; the property is that no sync starts afterwards inside the hold.
+	const inFlight = 20 * time.Millisecond
+	for cal, ts := range p.calls {
+		for _, at := range ts {
+			if gap := at.Sub(first); gap > inFlight && gap < retry {
+				t.Errorf("calendar %s synced %v after the throttle, before Retry-After %v", cal, at.Sub(first), retry)
+			}
+		}
+	}
+	if len(p.calls) != 2 {
+		t.Errorf("calls for %d calendars, want 2 (both resume after the hold)", len(p.calls))
+	}
+}

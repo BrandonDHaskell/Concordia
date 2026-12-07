@@ -215,8 +215,8 @@ func TestRetryAfterParsing(t *testing.T) {
 	if got := p.retryAfter("0"); got != time.Second {
 		t.Errorf(`retryAfter("0") = %v, want clamped to minWait`, got)
 	}
-	if got := p.retryAfter("9999"); got != time.Minute {
-		t.Errorf(`retryAfter("9999") = %v, want clamped to maxWait`, got)
+	if got := p.retryAfter("9999"); got != 9999*time.Second {
+		t.Errorf(`retryAfter("9999") = %v, want 9999s (never shortened)`, got)
 	}
 	if got := p.retryAfter(""); got != 5*time.Second {
 		t.Errorf(`retryAfter("") = %v, want 5*minWait`, got)
@@ -270,5 +270,48 @@ func TestSyncRevokedRefreshTokenIsUnauthorized(t *testing.T) {
 	_, _, err := p.Sync(ctx, testCal, "DELTA1")
 	if !errors.Is(err, provider.ErrUnauthorized) {
 		t.Fatalf("Sync err = %v, want ErrUnauthorized", err)
+	}
+}
+
+func TestSyncLongRetryAfterReturnedToCaller(t *testing.T) {
+	var calls int
+	srv := fakeGraph(t, func(w http.ResponseWriter, r *http.Request, serve func(string)) {
+		calls++
+		w.Header().Set("Retry-After", "600")
+		w.WriteHeader(http.StatusTooManyRequests)
+	})
+	p := newProvider(t, srv)
+
+	start := time.Now()
+	_, _, err := p.Sync(context.Background(), testCal, "DELTA1")
+	var te *provider.ThrottledError
+	if !errors.As(err, &te) {
+		t.Fatalf("Sync err = %v, want ThrottledError", err)
+	}
+	if te.RetryAfter != 600*time.Second {
+		t.Errorf("RetryAfter = %v, want the full 600s", te.RetryAfter)
+	}
+	if calls != 1 || time.Since(start) > time.Second {
+		t.Errorf("calls=%d elapsed=%v: a wait past maxWait must not be slept inline", calls, time.Since(start))
+	}
+}
+
+func TestSyncThrottledPastRetriesReturnsWait(t *testing.T) {
+	var calls int
+	srv := fakeGraph(t, func(w http.ResponseWriter, r *http.Request, serve func(string)) {
+		calls++
+		w.Header().Set("Retry-After", "0")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	p := newProvider(t, srv)
+	p.maxRetries = 2
+
+	_, _, err := p.Sync(context.Background(), testCal, "DELTA1")
+	var te *provider.ThrottledError
+	if !errors.As(err, &te) {
+		t.Fatalf("Sync err = %v, want ThrottledError", err)
+	}
+	if calls != 3 {
+		t.Errorf("calls = %d, want 3 (first try plus 2 retries)", calls)
 	}
 }

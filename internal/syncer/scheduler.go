@@ -65,6 +65,9 @@ type Scheduler struct {
 	Now func() time.Time
 
 	provCache sync.Map // account id -> provider.Provider
+
+	holdMu sync.Mutex
+	holds  map[int64]time.Time // account id -> no sync before this (throttling)
 }
 
 // Run supervises one goroutine per enabled calendar, re-listing periodically to
@@ -150,6 +153,10 @@ func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerCon
 			return
 		case <-time.After(delay):
 		}
+		if wait := sc.holdRemaining(acct.ID); wait > 0 {
+			delay = wait + jitter(cfg.Jitter)
+			continue
+		}
 
 		n, err := sc.syncOnce(ctx, provCtx, cal.ID, acct)
 		if err != nil {
@@ -160,6 +167,13 @@ func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerCon
 			msg := ScrubError(err)
 			_ = sc.Store.SetCalendarError(ctx, cal.ID, msg)
 			delay = backoff(cfg.Interval, cfg.MaxBackoff, failures) + jitter(cfg.Jitter)
+			var te *provider.ThrottledError
+			if errors.As(err, &te) {
+				// The provider asked for a minimum wait. Respect it for every
+				// calendar on the account, since throttling is per mailbox.
+				sc.hold(acct.ID, te.RetryAfter)
+				delay = max(delay, te.RetryAfter)
+			}
 			if failures == cfg.DegradedAfter {
 				log.Error("calendar degraded", "failures", failures, "err", msg, "retry_in", delay.String())
 			} else {
@@ -219,6 +233,27 @@ func (sc *Scheduler) provider(ctx context.Context, acct model.Account) (provider
 	}
 	actual, _ := sc.provCache.LoadOrStore(acct.ID, p)
 	return actual.(provider.Provider), nil
+}
+
+// hold blocks syncs for an account until at least d from now. An existing
+// later hold is kept.
+func (sc *Scheduler) hold(acctID int64, d time.Duration) {
+	until := time.Now().Add(d)
+	sc.holdMu.Lock()
+	defer sc.holdMu.Unlock()
+	if sc.holds == nil {
+		sc.holds = make(map[int64]time.Time)
+	}
+	if until.After(sc.holds[acctID]) {
+		sc.holds[acctID] = until
+	}
+}
+
+// holdRemaining reports how long the account must still wait, or 0.
+func (sc *Scheduler) holdRemaining(acctID int64) time.Duration {
+	sc.holdMu.Lock()
+	defer sc.holdMu.Unlock()
+	return max(time.Until(sc.holds[acctID]), 0)
 }
 
 // backoff returns base * 2^(failures-1), capped at max.
