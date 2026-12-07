@@ -11,9 +11,11 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	"github.com/bhaskell/Concordia/internal/config"
@@ -86,10 +88,45 @@ func runDaemon(configPath string, migrateOnly bool, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if err := srv.Run(ctx); err != nil {
-		return err
+
+	// Run the HTTP server and (optionally) the sync scheduler together. If
+	// either returns, cancel the other and shut down.
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	tasks := map[string]func(context.Context) error{
+		"http": srv.Run,
+	}
+	if cfg.SchedulerEnabled() {
+		sched, err := buildScheduler(cfg, st, log)
+		if err != nil {
+			return err
+		}
+		tasks["scheduler"] = sched.Run
+	} else {
+		log.Info("scheduler disabled; sync manually with 'concordiad sync-once'")
 	}
 
+	errs := make(chan error, len(tasks))
+	var wg sync.WaitGroup
+	for name, run := range tasks {
+		wg.Add(1)
+		go func(name string, run func(context.Context) error) {
+			defer wg.Done()
+			defer cancel()
+			if err := run(runCtx); err != nil {
+				errs <- fmt.Errorf("%s: %w", name, err)
+			}
+		}(name, run)
+	}
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		if err != nil {
+			return err
+		}
+	}
 	log.Info("shutdown complete")
 	return nil
 }

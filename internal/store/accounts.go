@@ -102,6 +102,88 @@ func (s *Store) EnabledCalendars(ctx context.Context) ([]model.Calendar, error) 
 	return scanCalendars(rows)
 }
 
+// CalendarByID loads one calendar. The scheduler reloads it before each sync so
+// it always uses the freshest sync token.
+func (s *Store) CalendarByID(ctx context.Context, id int64) (model.Calendar, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, account_id, remote_id, display_name,
+		       COALESCE(sync_token, ''), COALESCE(last_sync_at, ''),
+		       COALESCE(last_error, ''), redact, enabled
+		FROM calendars WHERE id = ?`, id)
+	if err != nil {
+		return model.Calendar{}, fmt.Errorf("store: calendar %d: %w", id, err)
+	}
+	cals, err := scanCalendars(rows)
+	if err != nil {
+		return model.Calendar{}, err
+	}
+	if len(cals) == 0 {
+		return model.Calendar{}, fmt.Errorf("store: calendar %d: %w", id, ErrNotFound)
+	}
+	return cals[0], nil
+}
+
+// CalendarStatus is a calendar's sync health, for the web view.
+type CalendarStatus struct {
+	Name       string
+	LastError  string
+	LastSyncAt time.Time
+}
+
+// FailingCalendars returns enabled calendars whose last sync recorded an error,
+// so the web view can surface a degraded calendar instead of failing silently.
+func (s *Store) FailingCalendars(ctx context.Context) ([]CalendarStatus, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT c.display_name, c.last_error, COALESCE(c.last_sync_at, '')
+		FROM calendars c
+		JOIN accounts a ON a.id = c.account_id
+		WHERE c.enabled = 1 AND a.enabled = 1
+		  AND c.last_error IS NOT NULL AND c.last_error != ''
+		ORDER BY c.display_name`)
+	if err != nil {
+		return nil, fmt.Errorf("store: list failing calendars: %w", err)
+	}
+	defer rows.Close()
+
+	var out []CalendarStatus
+	for rows.Next() {
+		var cs CalendarStatus
+		var lastSync string
+		if err := rows.Scan(&cs.Name, &cs.LastError, &lastSync); err != nil {
+			return nil, err
+		}
+		if lastSync != "" {
+			cs.LastSyncAt, _ = time.Parse(timeLayout, lastSync)
+		}
+		out = append(out, cs)
+	}
+	return out, rows.Err()
+}
+
+// EnabledAccounts returns every enabled account, keyed by id, for the scheduler
+// to resolve a calendar's provider and owner.
+func (s *Store) EnabledAccounts(ctx context.Context) (map[int64]model.Account, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, person, provider, display_name, credential_ref, enabled
+		FROM accounts WHERE enabled = 1`)
+	if err != nil {
+		return nil, fmt.Errorf("store: list enabled accounts: %w", err)
+	}
+	defer rows.Close()
+
+	out := make(map[int64]model.Account)
+	for rows.Next() {
+		var a model.Account
+		var enabled int
+		if err := rows.Scan(&a.ID, &a.Person, &a.Provider, &a.DisplayName, &a.CredentialRef, &enabled); err != nil {
+			return nil, fmt.Errorf("store: scan account: %w", err)
+		}
+		a.Enabled = enabled != 0
+		out[a.ID] = a
+	}
+	return out, rows.Err()
+}
+
 // SetSyncToken records a successful sync of a calendar: the new delta token,
 // the sync time, and a cleared error. It takes a transaction because the token
 // must be persisted together with the event data it describes (invariant 9).

@@ -37,7 +37,11 @@ func authFileTokenStore(cfg *config.Config) (*auth.FileTokenStore, error) {
 
 // oauthConfigFor returns the OAuth config for an account's provider.
 func oauthConfigFor(cfg *config.Config, acct config.Account) (*oauth2.Config, error) {
-	switch acct.Provider {
+	return oauthConfigForKind(cfg, acct.Provider)
+}
+
+func oauthConfigForKind(cfg *config.Config, providerKind string) (*oauth2.Config, error) {
+	switch providerKind {
 	case config.ProviderGoogle:
 		return loadGoogleOAuthConfig(cfg)
 	case config.ProviderGraph:
@@ -46,30 +50,36 @@ func oauthConfigFor(cfg *config.Config, acct config.Account) (*oauth2.Config, er
 		}
 		return auth.GraphConfig(cfg.Graph.ClientID, cfg.Graph.Tenant), nil
 	default:
-		return nil, fmt.Errorf("provider %q does not use OAuth", acct.Provider)
+		return nil, fmt.Errorf("provider %q does not use OAuth", providerKind)
 	}
 }
 
-// buildProvider constructs the calendar provider for an account from its stored
-// token.
+// buildProvider constructs the calendar provider for a config account from its
+// stored token.
 func buildProvider(ctx context.Context, cfg *config.Config, acct config.Account, tokStore *auth.FileTokenStore) (calendarProvider, error) {
-	oauthCfg, err := oauthConfigFor(cfg, acct)
+	return buildProviderFor(ctx, cfg, tokStore, acct.Provider, acct.Ref())
+}
+
+// buildProviderFor constructs a provider from a provider kind and credential
+// ref, so the scheduler can build one from a stored model.Account.
+func buildProviderFor(ctx context.Context, cfg *config.Config, tokStore *auth.FileTokenStore, providerKind, credRef string) (calendarProvider, error) {
+	oauthCfg, err := oauthConfigForKind(cfg, providerKind)
 	if err != nil {
 		return nil, err
 	}
-	ts, err := auth.TokenSource(ctx, oauthCfg, tokStore, acct.Ref())
+	ts, err := auth.TokenSource(ctx, oauthCfg, tokStore, credRef)
 	if err != nil {
 		return nil, err
 	}
 	client := oauth2.NewClient(ctx, ts)
 	wb, wf := cfg.Server.WindowBack.Duration(), cfg.Server.WindowFwd.Duration()
 
-	switch acct.Provider {
+	switch providerKind {
 	case config.ProviderGoogle:
 		return googleprov.New(ctx, client, wb, wf)
 	case config.ProviderGraph:
 		return graphprov.New(client, wb, wf), nil
 	default:
-		return nil, fmt.Errorf("no provider implementation for %q", acct.Provider)
+		return nil, fmt.Errorf("no provider implementation for %q", providerKind)
 	}
 }

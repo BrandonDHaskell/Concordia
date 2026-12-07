@@ -41,6 +41,12 @@
     {{- end}}
   </div>
 </header>
+{{- if .Degraded}}
+<div class="degraded">
+  {{len .Degraded}} calendar{{if gt (len .Degraded) 1}}s{{end}} not syncing:
+  {{range .Degraded}}<span class="degraded-cal" title="{{.LastError}}">{{.Name}}</span>{{end}}
+</div>
+{{- end}}
 <main>{{if .Columns}}{{template "columns" .Days}}{{else}}{{template "agenda" .Agenda}}{{end}}</main>
 {{- end}}
 

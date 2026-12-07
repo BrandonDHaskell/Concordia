@@ -281,6 +281,35 @@ name     = "Work Outlook"`
 	}
 }
 
+func TestSyncSection(t *testing.T) {
+	body := serverOK + `
+[sync]
+enabled       = false
+interval      = "45s"
+degraded_after = 3
+`
+	cfg, err := Load(writeConfig(t, body))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.SchedulerEnabled() {
+		t.Error("scheduler should be disabled")
+	}
+	if cfg.Sync.Interval.Duration() != 45*time.Second {
+		t.Errorf("interval = %v", cfg.Sync.Interval.Duration())
+	}
+
+	// Unset [sync] -> scheduler enabled by default.
+	def, _ := Load(writeConfig(t, serverOK))
+	if !def.SchedulerEnabled() {
+		t.Error("scheduler should default to enabled")
+	}
+
+	if _, err := Load(writeConfig(t, serverOK+"\n[sync]\ndegraded_after = -1\n")); err == nil {
+		t.Error("negative degraded_after should fail validation")
+	}
+}
+
 func TestServeTimezone(t *testing.T) {
 	cfg, err := Load(writeConfig(t, serverOK+"\n[serve]\ntimezone = \"America/Los_Angeles\"\n"))
 	if err != nil {

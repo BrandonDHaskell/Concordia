@@ -16,6 +16,17 @@ summary_prefix = false
 # Empty uses the host's zone.
 timezone = "America/Los_Angeles"
 
+[sync]
+# The daemon polls each calendar on its own timer. Omit this whole block to
+# accept the defaults below; set enabled = false to sync only via
+# "concordiad sync-once".
+enabled        = true
+interval       = "30s"   # base poll interval per calendar
+jitter         = "10s"   # random spread so calendars do not all fire at once
+max_backoff    = "15m"   # cap on the exponential backoff after failures
+degraded_after = 5       # consecutive failures before a calendar is logged degraded
+rescan         = "5m"    # how often to notice newly authorized accounts
+
 [[account]]
 person   = "brandon"
 provider = "icloud"

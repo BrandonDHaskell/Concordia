@@ -8,9 +8,42 @@ package provider
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"golang.org/x/oauth2"
 
 	"github.com/bhaskell/Concordia/internal/model"
 )
+
+// ErrUnauthorized marks a sync that failed because the provider rejected the
+// account's credentials: a refresh token that was revoked or replaced, or an
+// HTTP 401. A caller holding a long-lived provider should discard it and build
+// a new one, which reloads the token from disk (for example after
+// "concordiad auth" was re-run).
+var ErrUnauthorized = errors.New("provider: credentials rejected")
+
+// ThrottledError reports that the remote told the caller to wait RetryAfter
+// before trying again. Graph throttles per mailbox, so a caller should hold off
+// every calendar of the account, not only the one that saw the error.
+type ThrottledError struct {
+	RetryAfter time.Duration
+}
+
+func (e *ThrottledError) Error() string {
+	return fmt.Sprintf("provider: throttled, retry after %s", e.RetryAfter)
+}
+
+// ClassifyAuth wraps err with ErrUnauthorized when it stems from a failed
+// OAuth token refresh, and returns it unchanged otherwise.
+func ClassifyAuth(err error) error {
+	var re *oauth2.RetrieveError
+	if err != nil && !errors.Is(err, ErrUnauthorized) && errors.As(err, &re) {
+		return fmt.Errorf("%w: %w", ErrUnauthorized, err)
+	}
+	return err
+}
 
 // RawEvent is an unparsed provider payload plus enough identity to normalize
 // and store it. Body is the provider's own representation (JSON for Google and

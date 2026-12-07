@@ -2,6 +2,7 @@ package google
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/oauth2"
 	gcal "google.golang.org/api/calendar/v3"
 	"google.golang.org/api/option"
 
@@ -234,4 +236,50 @@ func changedIDs(evs []provider.RawEvent) string {
 		parts[i] = e.RemoteID
 	}
 	return strings.Join(parts, ",")
+}
+
+// revokedClient returns an oauth2 client whose stored token is expired and
+// whose refresh is rejected with invalid_grant, as after a revocation.
+func revokedClient(t *testing.T) *http.Client {
+	t.Helper()
+	tokSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error":"invalid_grant"}`))
+	}))
+	t.Cleanup(tokSrv.Close)
+	cfg := &oauth2.Config{Endpoint: oauth2.Endpoint{TokenURL: tokSrv.URL}}
+	ctx := context.Background()
+	return oauth2.NewClient(ctx, cfg.TokenSource(ctx, &oauth2.Token{
+		AccessToken: "old", RefreshToken: "revoked", Expiry: time.Now().Add(-time.Hour),
+	}))
+}
+
+func TestSyncRevokedRefreshTokenIsUnauthorized(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("API reached despite failed token refresh")
+	}))
+	t.Cleanup(api.Close)
+
+	p, err := New(context.Background(), revokedClient(t), time.Hour, time.Hour,
+		WithEndpoint(api.URL), WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = p.Sync(context.Background(), testCal, "TOKEN")
+	if !errors.Is(err, provider.ErrUnauthorized) {
+		t.Fatalf("Sync err = %v, want ErrUnauthorized", err)
+	}
+}
+
+func TestSync401IsUnauthorized(t *testing.T) {
+	p := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		w.Write([]byte(`{"error":{"code":401,"message":"Invalid Credentials"}}`))
+	})
+	_, _, err := p.Sync(context.Background(), testCal, "TOKEN")
+	if !errors.Is(err, provider.ErrUnauthorized) {
+		t.Fatalf("Sync err = %v, want ErrUnauthorized", err)
+	}
 }

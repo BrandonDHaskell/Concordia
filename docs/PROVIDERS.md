@@ -133,7 +133,10 @@ account's calendars are discovered.
 - Times are requested with `Prefer: outlook.timezone="UTC"` and stored as UTC
   instants. Graph occurrences are never re-expanded, so the original zone name
   is not retained.
-- Graph throttles per mailbox; `429`/`503` are retried honoring `Retry-After`.
+- Graph throttles per mailbox; `429`/`503` honor `Retry-After` exactly. A wait
+  of up to two minutes is slept through inside the sync call. A longer one, or
+  one that persists past five retries, pauses every calendar on that account
+  until the full `Retry-After` has elapsed.
 
 ## iCloud
 

@@ -34,11 +34,29 @@ const (
 type Config struct {
 	Server   Server    `toml:"server"`
 	Serve    Serve     `toml:"serve"`
+	Sync     Sync      `toml:"sync"`
 	Google   Google    `toml:"google"`
 	Graph    Graph     `toml:"graph"`
 	Accounts []Account `toml:"account"`
 	Rules    []Rule    `toml:"rule"`
 	Views    []View    `toml:"view"`
+}
+
+// Sync configures the background scheduler that polls each calendar. Zero
+// durations take the scheduler's built-in defaults.
+type Sync struct {
+	// Enabled turns the scheduler on. Nil (unset) means enabled.
+	Enabled       *bool    `toml:"enabled"`
+	Interval      Duration `toml:"interval"`       // base poll interval per calendar
+	Jitter        Duration `toml:"jitter"`         // random spread added to each wait
+	MaxBackoff    Duration `toml:"max_backoff"`    // cap on backoff after failures
+	DegradedAfter int      `toml:"degraded_after"` // consecutive failures before "degraded"
+	Rescan        Duration `toml:"rescan"`         // how often to re-list calendars
+}
+
+// SchedulerEnabled reports whether the background scheduler should run.
+func (c *Config) SchedulerEnabled() bool {
+	return c.Sync.Enabled == nil || *c.Sync.Enabled
 }
 
 // Serve holds output-side settings.
@@ -186,6 +204,16 @@ func (c *Config) validate() error {
 	if tz := c.Serve.Timezone; tz != "" && tz != "Local" {
 		if _, err := time.LoadLocation(tz); err != nil {
 			return fmt.Errorf("[serve]: timezone %q: %w", tz, err)
+		}
+	}
+	if c.Sync.DegradedAfter < 0 {
+		return fmt.Errorf("[sync]: degraded_after must not be negative")
+	}
+	for name, d := range map[string]Duration{
+		"interval": c.Sync.Interval, "max_backoff": c.Sync.MaxBackoff, "rescan": c.Sync.Rescan,
+	} {
+		if d.Duration() < 0 {
+			return fmt.Errorf("[sync]: %s must not be negative", name)
 		}
 	}
 	seenRef := make(map[string]bool, len(c.Accounts))
