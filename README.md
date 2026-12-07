@@ -26,7 +26,9 @@ rolling window at startup and every `full_resync` (default 24h). That moves the
 window forward for unchanged recurring events and applies changed rules or
 redaction to everything already stored. A calendar that keeps failing is logged
 degraded and its error shows on the web view. `concordiad occurrences [--view …]` prints the
-current agenda from the terminal.
+current agenda from the terminal. `concordiad backup` writes a verified database
+snapshot; see [docs/RUNBOOK.md](docs/RUNBOOK.md) for the daily timer and
+restore steps.
 
 ## Filtering
 
