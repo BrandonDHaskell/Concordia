@@ -152,12 +152,13 @@ func (sc *Scheduler) calendarLoop(ctx context.Context, cfg SchedulerConfig, cal 
 				return
 			}
 			failures++
-			_ = sc.Store.SetCalendarError(ctx, cal.ID, err.Error())
+			msg := ScrubError(err)
+			_ = sc.Store.SetCalendarError(ctx, cal.ID, msg)
 			delay = backoff(cfg.Interval, cfg.MaxBackoff, failures) + jitter(cfg.Jitter)
 			if failures == cfg.DegradedAfter {
-				log.Error("calendar degraded", "failures", failures, "err", err, "retry_in", delay.String())
+				log.Error("calendar degraded", "failures", failures, "err", msg, "retry_in", delay.String())
 			} else {
-				log.Warn("calendar sync failed", "failures", failures, "err", err, "retry_in", delay.String())
+				log.Warn("calendar sync failed", "failures", failures, "err", msg, "retry_in", delay.String())
 			}
 			continue
 		}

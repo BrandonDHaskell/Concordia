@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -209,5 +210,41 @@ func TestBackoffCurve(t *testing.T) {
 		if got := backoff(base, max, tt.failures); got != tt.want {
 			t.Errorf("backoff(f=%d) = %v, want %v", tt.failures, got, tt.want)
 		}
+	}
+}
+
+// leakyProvider fails the way net/http does, with the request URL (and its
+// sync token) in the error text.
+type leakyProvider struct{}
+
+func (leakyProvider) Sync(context.Context, model.Calendar, string) (provider.Delta, string, error) {
+	return provider.Delta{}, "", errors.New(`Get "https://www.googleapis.com/calendar/v3/calendars/primary/events?syncToken=LEAKME": EOF`)
+}
+
+func TestSchedulerScrubsStoredError(t *testing.T) {
+	s, _, cal := schedulerFixture(t)
+
+	sc := &Scheduler{
+		Store:     s,
+		Provider:  func(context.Context, model.Account) (provider.Provider, error) { return leakyProvider{}, nil },
+		Normalize: normalize.Event,
+		Config:    SchedulerConfig{Interval: 5 * time.Millisecond, Jitter: -1, Rescan: time.Hour},
+		Log:       discardLog(),
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- sc.Run(ctx) }()
+
+	waitUntil(t, 2*time.Second, func() bool {
+		c, _ := s.CalendarByID(context.Background(), cal.ID)
+		return c.LastError != ""
+	})
+	cancel()
+	<-done
+
+	c, _ := s.CalendarByID(context.Background(), cal.ID)
+	if strings.Contains(c.LastError, "LEAKME") || strings.Contains(c.LastError, "syncToken") {
+		t.Errorf("last_error leaked the sync token: %q", c.LastError)
 	}
 }
