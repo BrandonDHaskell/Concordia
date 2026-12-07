@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -247,4 +248,54 @@ func TestSchedulerScrubsStoredError(t *testing.T) {
 	if strings.Contains(c.LastError, "LEAKME") || strings.Contains(c.LastError, "syncToken") {
 		t.Errorf("last_error leaked the sync token: %q", c.LastError)
 	}
+}
+
+// A provider is shared across an account's calendars, so the context it is
+// built with must not die when the calendar that first built it is disabled.
+func TestSchedulerProviderContextOutlivesCalendar(t *testing.T) {
+	s, acct, cal := schedulerFixture(t)
+	p := &countingProvider{body: oneShot}
+
+	var mu sync.Mutex
+	var built context.Context
+	sc := &Scheduler{
+		Store: s,
+		Provider: func(ctx context.Context, _ model.Account) (provider.Provider, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			built = ctx
+			return p, nil
+		},
+		Normalize:  normalize.Event,
+		WindowBack: 60 * 24 * time.Hour,
+		WindowFwd:  400 * 24 * time.Hour,
+		Config:     SchedulerConfig{Interval: 5 * time.Millisecond, Jitter: -1, Rescan: 10 * time.Millisecond},
+		Log:        discardLog(),
+		Now:        func() time.Time { return time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC) },
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- sc.Run(ctx) }()
+
+	waitUntil(t, 2*time.Second, func() bool { return p.calls.Load() > 0 })
+
+	cal.Enabled = false
+	if _, err := s.UpsertCalendar(context.Background(), cal); err != nil {
+		t.Fatal(err)
+	}
+	// Give the supervisor several rescans to stop the calendar's loop.
+	time.Sleep(60 * time.Millisecond)
+
+	mu.Lock()
+	err := built.Err()
+	mu.Unlock()
+	if err != nil {
+		t.Errorf("provider context cancelled with its first calendar: %v", err)
+	}
+
+	cancel()
+	<-done
+	_ = acct
 }

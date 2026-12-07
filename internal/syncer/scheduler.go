@@ -103,7 +103,7 @@ func (sc *Scheduler) Run(ctx context.Context) error {
 			wg.Add(1)
 			go func(cal model.Calendar, acct model.Account) {
 				defer wg.Done()
-				sc.calendarLoop(cctx, cfg, cal, acct)
+				sc.calendarLoop(cctx, ctx, cfg, cal, acct)
 			}(cal, acct)
 		}
 		for id, cancel := range running {
@@ -134,7 +134,11 @@ func (sc *Scheduler) Run(ctx context.Context) error {
 	}
 }
 
-func (sc *Scheduler) calendarLoop(ctx context.Context, cfg SchedulerConfig, cal model.Calendar, acct model.Account) {
+// calendarLoop polls one calendar until ctx is cancelled. provCtx is the
+// scheduler's own context: a provider is shared by every calendar of its
+// account, and oauth2 uses its construction context for token refreshes, so it
+// must outlive any single calendar's loop.
+func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerConfig, cal model.Calendar, acct model.Account) {
 	log := sc.log().With("calendar_id", cal.RemoteID, "account", acct.DisplayName)
 	delay := jitter(cfg.Jitter) // initial spread so N calendars do not fire together
 	failures := 0
@@ -146,7 +150,7 @@ func (sc *Scheduler) calendarLoop(ctx context.Context, cfg SchedulerConfig, cal 
 		case <-time.After(delay):
 		}
 
-		n, err := sc.syncOnce(ctx, cal.ID, acct)
+		n, err := sc.syncOnce(ctx, provCtx, cal.ID, acct)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -173,13 +177,13 @@ func (sc *Scheduler) calendarLoop(ctx context.Context, cfg SchedulerConfig, cal 
 	}
 }
 
-func (sc *Scheduler) syncOnce(ctx context.Context, calID int64, acct model.Account) (int, error) {
+func (sc *Scheduler) syncOnce(ctx, provCtx context.Context, calID int64, acct model.Account) (int, error) {
 	cal, err := sc.Store.CalendarByID(ctx, calID)
 	if err != nil {
 		return 0, err
 	}
 
-	prov, err := sc.provider(ctx, acct)
+	prov, err := sc.provider(provCtx, acct)
 	if err != nil {
 		return 0, fmt.Errorf("provider: %w", err)
 	}
