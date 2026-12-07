@@ -1,0 +1,32 @@
+[Unit]
+Description=Concordia database snapshot
+After=concordiad.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/concordiad backup -config /etc/concordia/config.toml -keep 7
+
+User=concordia
+Group=concordia
+# Shared with concordiad.service: the database lives here and snapshots go to
+# $STATE_DIRECTORY/backups.
+StateDirectory=concordia
+ConfigurationDirectory=concordia
+
+# A snapshot is a local read plus a file write. It needs no credentials and no
+# network, and should not compete with the daemon for I/O.
+Nice=10
+IOSchedulingClass=idle
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+UMask=0077
