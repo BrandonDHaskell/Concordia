@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/oauth2"
 
 	"github.com/bhaskell/Concordia/internal/model"
 	"github.com/bhaskell/Concordia/internal/provider"
@@ -229,5 +232,43 @@ func TestDeltaToken(t *testing.T) {
 	}
 	if got := deltaToken(""); got != "" {
 		t.Errorf("deltaToken(empty) = %q", got)
+	}
+}
+
+func TestSync401IsUnauthorized(t *testing.T) {
+	srv := fakeGraph(t, func(w http.ResponseWriter, r *http.Request, serve func(string)) {
+		w.WriteHeader(http.StatusUnauthorized)
+		w.Write([]byte(`{"error":{"code":"InvalidAuthenticationToken"}}`))
+	})
+	p := newProvider(t, srv)
+
+	_, _, err := p.Sync(context.Background(), testCal, "DELTA1")
+	if !errors.Is(err, provider.ErrUnauthorized) {
+		t.Fatalf("Sync err = %v, want ErrUnauthorized", err)
+	}
+}
+
+func TestSyncRevokedRefreshTokenIsUnauthorized(t *testing.T) {
+	tokSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error":"invalid_grant"}`))
+	}))
+	t.Cleanup(tokSrv.Close)
+	cfg := &oauth2.Config{Endpoint: oauth2.Endpoint{TokenURL: tokSrv.URL}}
+	ctx := context.Background()
+	client := oauth2.NewClient(ctx, cfg.TokenSource(ctx, &oauth2.Token{
+		AccessToken: "old", RefreshToken: "revoked", Expiry: time.Now().Add(-time.Hour),
+	}))
+
+	srv := fakeGraph(t, func(w http.ResponseWriter, r *http.Request, serve func(string)) {
+		t.Error("API reached despite failed token refresh")
+	})
+	p := New(client, time.Hour, time.Hour, WithEndpoint(srv.URL),
+		WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
+
+	_, _, err := p.Sync(ctx, testCal, "DELTA1")
+	if !errors.Is(err, provider.ErrUnauthorized) {
+		t.Fatalf("Sync err = %v, want ErrUnauthorized", err)
 	}
 }

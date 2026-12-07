@@ -194,9 +194,19 @@ func (p *Provider) list(ctx context.Context, cal model.Calendar, token string) (
 		return nil
 	})
 	if err != nil {
-		return provider.Delta{}, "", fmt.Errorf("google: events.list for %s: %w", cal.RemoteID, err)
+		err = fmt.Errorf("google: events.list for %s: %w", cal.RemoteID, err)
+		if unauthorized(err) {
+			return provider.Delta{}, "", fmt.Errorf("%w: %w", provider.ErrUnauthorized, err)
+		}
+		return provider.Delta{}, "", provider.ClassifyAuth(err)
 	}
 	return d, next, nil
+}
+
+// unauthorized reports whether Google rejected the access token (HTTP 401).
+func unauthorized(err error) bool {
+	var gerr *googleapi.Error
+	return errors.As(err, &gerr) && gerr.Code == http.StatusUnauthorized
 }
 
 // invalidSyncToken reports whether err is Google's "sync token no longer valid"

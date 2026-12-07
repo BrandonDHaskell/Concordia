@@ -2,6 +2,7 @@ package syncer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -196,6 +197,13 @@ func (sc *Scheduler) syncOnce(ctx, provCtx context.Context, calID int64, acct mo
 	}
 	res, err := sy.Calendar(ctx, prov, sc.Normalize, cal, acct.Provider, acct.Person)
 	if err != nil {
+		if errors.Is(err, provider.ErrUnauthorized) {
+			// The cached provider holds the rejected token in memory. Drop it
+			// so the next attempt reloads from disk and picks up a re-run of
+			// "concordiad auth" without a restart. CompareAndDelete leaves a
+			// provider a sibling calendar has already rebuilt alone.
+			sc.provCache.CompareAndDelete(acct.ID, prov)
+		}
 		return 0, err
 	}
 	return res.Changed + res.Deleted, nil

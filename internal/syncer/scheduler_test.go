@@ -3,6 +3,7 @@ package syncer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -298,4 +299,58 @@ func TestSchedulerProviderContextOutlivesCalendar(t *testing.T) {
 	cancel()
 	<-done
 	_ = acct
+}
+
+// authProvider rejects credentials until fixed is set, like a revoked refresh
+// token replaced by a later "concordiad auth".
+type authProvider struct{ fixed *atomic.Bool }
+
+func (p authProvider) Sync(context.Context, model.Calendar, string) (provider.Delta, string, error) {
+	if !p.fixed.Load() {
+		return provider.Delta{}, "", fmt.Errorf("google: events.list: %w", provider.ErrUnauthorized)
+	}
+	return provider.Delta{}, "TOKEN1", nil
+}
+
+func TestSchedulerRebuildsProviderAfterAuthFailure(t *testing.T) {
+	s, _, cal := schedulerFixture(t)
+
+	// Each build snapshots the "token file" at that moment, as auth.TokenSource
+	// does, so only a rebuild sees the re-authorized credentials.
+	var onDisk atomic.Bool
+	var builds atomic.Int64
+	sc := &Scheduler{
+		Store: s,
+		Provider: func(context.Context, model.Account) (provider.Provider, error) {
+			builds.Add(1)
+			snap := &atomic.Bool{}
+			snap.Store(onDisk.Load())
+			return authProvider{fixed: snap}, nil
+		},
+		Normalize: normalize.Event,
+		Config:    SchedulerConfig{Interval: 5 * time.Millisecond, Jitter: -1, MaxBackoff: 10 * time.Millisecond, Rescan: time.Hour},
+		Log:       discardLog(),
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- sc.Run(ctx) }()
+
+	waitUntil(t, 2*time.Second, func() bool {
+		c, _ := s.CalendarByID(context.Background(), cal.ID)
+		return c.LastError != ""
+	})
+	onDisk.Store(true) // the user re-runs "concordiad auth"
+
+	waitUntil(t, 2*time.Second, func() bool {
+		c, _ := s.CalendarByID(context.Background(), cal.ID)
+		return c.SyncToken == "TOKEN1" && c.LastError == ""
+	})
+	cancel()
+	<-done
+
+	if builds.Load() < 2 {
+		t.Errorf("provider built %d times, want a rebuild after the auth failure", builds.Load())
+	}
 }

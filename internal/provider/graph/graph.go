@@ -253,7 +253,7 @@ func (p *Provider) attempt(ctx context.Context, u string) (body []byte, retry bo
 
 	resp, err := p.http.Do(req)
 	if err != nil {
-		return nil, false, 0, fmt.Errorf("graph: request failed: %w", err)
+		return nil, false, 0, provider.ClassifyAuth(fmt.Errorf("graph: request failed: %w", err))
 	}
 	defer resp.Body.Close()
 
@@ -267,6 +267,10 @@ func (p *Provider) attempt(ctx context.Context, u string) (body []byte, retry bo
 
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable:
 		return nil, true, p.retryAfter(resp.Header.Get("Retry-After")), nil
+
+	case resp.StatusCode == http.StatusUnauthorized:
+		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return nil, false, 0, fmt.Errorf("graph: HTTP 401: %s: %w", strings.TrimSpace(string(snippet)), provider.ErrUnauthorized)
 
 	case resp.StatusCode == http.StatusGone:
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
