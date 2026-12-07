@@ -87,8 +87,9 @@ func runSyncOnce(ctx context.Context, args []string, log *slog.Logger) error {
 		res, err := sy.Calendar(ctx, prov, normalize.Event, cal, acct.Provider, row.Person)
 		if err != nil {
 			failed++
-			log.Error("calendar sync failed", "calendar", cal.RemoteID, "err", err)
-			if serr := st.SetCalendarError(ctx, cal.ID, err.Error()); serr != nil {
+			msg := syncer.ScrubError(err)
+			log.Error("calendar sync failed", "calendar", cal.RemoteID, "err", msg)
+			if serr := st.SetCalendarError(ctx, cal.ID, msg); serr != nil {
 				log.Error("recording calendar error", "calendar", cal.RemoteID, "err", serr)
 			}
 			continue
