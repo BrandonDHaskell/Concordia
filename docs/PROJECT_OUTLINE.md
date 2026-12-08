@@ -295,5 +295,9 @@ M0 through M2 is the useful core. M5 is where it stops being a demo.
 - **Credential storage.** 0600 file under `StateDirectory` is the pragmatic
   answer for a single-host LAN service. systemd credentials with an encrypted
   blob is tidier. Decide before M2, since it shapes the `auth` package.
-- **Web auth.** LAN-only may mean no auth at all, or a single shared
-  passphrase. Affects nothing structurally, decide at M6.
+- **Web auth.** Decided: no auth for now. The LAN is trusted, and every
+  route (web view, feeds, CalDAV, `/metrics`) is open to it. Hardening is
+  planned. The likely path is one shared passphrase over HTTP Basic, since
+  CalDAV and ICS clients support Basic but not a cookie login, with LAN TLS
+  as a later step so the passphrase is not sent in clear. `/healthz` would
+  stay open for monitoring.

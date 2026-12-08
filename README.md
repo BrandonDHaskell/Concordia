@@ -35,10 +35,10 @@ readable with `curl` (the series are listed in the runbook).
 
 Three layers, applied when occurrences are materialized:
 
-- **Owner** — every account belongs to a person; every occurrence inherits it.
-- **Source labels** — a Google event's color and an Outlook event's categories
+- **Owner**: every account belongs to a person; every occurrence inherits it.
+- **Source labels**: a Google event's color and an Outlook event's categories
   become tags automatically, no config.
-- **Rules** — an ordered `[[rule]]` list in config, each matching one of
+- **Rules**: an ordered `[[rule]]` list in config, each matching one of
   `match_calendar` / `match_title` / `match_location` (regexps) with an action:
 
   ```toml
@@ -102,3 +102,11 @@ http://tranquility:8080/feeds/v-<view>.ics      one view
 
 Set `[serve] summary_prefix = true` if a merged view needs `[owner]` on each
 event to tell people apart.
+
+## Access
+
+There is no authentication. Anyone who can reach `[server] listen` can read
+everything it serves: the web view, ICS feeds, CalDAV, and `/metrics` (which
+lists calendar and account names). A calendar marked `redact` never stores
+its events' detail, so only busy blocks are exposed for it; everything else is
+readable in full. Keep the listener on a trusted LAN, and never forward it from the internet. Adding auth is planned.
