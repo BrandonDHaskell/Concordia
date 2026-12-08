@@ -102,3 +102,11 @@ http://tranquility:8080/feeds/v-<view>.ics      one view
 
 Set `[serve] summary_prefix = true` if a merged view needs `[owner]` on each
 event to tell people apart.
+
+## Access
+
+There is no authentication. Anyone who can reach `[server] listen` can read
+everything it serves: the web view, ICS feeds, CalDAV, and `/metrics` (which
+lists calendar and account names). A calendar marked `redact` never stores
+its events' detail, so only busy blocks are exposed for it; everything else is
+readable in full. Keep the listener on a trusted LAN, and never forward it from the internet. Adding auth is planned.
