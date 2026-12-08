@@ -65,6 +65,8 @@ type Scheduler struct {
 	WindowFwd  time.Duration
 	Config     SchedulerConfig
 	Log        *slog.Logger
+	// Metrics receives sync outcomes. Nil records nothing.
+	Metrics Recorder
 	// Now overrides the clock for the rolling window, for tests.
 	Now func() time.Time
 
@@ -169,12 +171,20 @@ func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerCon
 		}
 
 		full := !time.Now().Before(fullDue)
+		started := time.Now()
 		res, err := sc.syncOnce(ctx, provCtx, cal.ID, acct, full)
+		report := SyncReport{
+			Calendar: cal, Account: acct, Full: full,
+			OK: err == nil, Duration: time.Since(started), Result: res,
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
 			failures++
+			report.Failures = failures
+			report.Degraded = failures >= cfg.DegradedAfter
+			sc.recorder().RecordSync(report)
 			msg := ScrubError(err)
 			_ = sc.Store.SetCalendarError(ctx, cal.ID, msg)
 			delay = backoff(cfg.Interval, cfg.MaxBackoff, failures) + jitter(cfg.Jitter)
@@ -183,6 +193,7 @@ func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerCon
 				// The provider asked for a minimum wait. Respect it for every
 				// calendar on the account, since throttling is per mailbox.
 				sc.hold(acct.ID, te.RetryAfter)
+				sc.recorder().RecordHold(acct, te.RetryAfter)
 				delay = max(delay, te.RetryAfter)
 			}
 			if failures == cfg.DegradedAfter {
@@ -196,6 +207,7 @@ func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerCon
 			log.Info("calendar recovered", "after_failures", failures)
 		}
 		failures = 0
+		sc.recorder().RecordSync(report)
 		if full {
 			// Only a successful full sync reschedules; a failed one stays due.
 			fullDue = time.Now().Add(cfg.FullResync)
@@ -305,6 +317,13 @@ func (sc *Scheduler) clock() time.Time {
 		return sc.Now()
 	}
 	return time.Now()
+}
+
+func (sc *Scheduler) recorder() Recorder {
+	if sc.Metrics != nil {
+		return sc.Metrics
+	}
+	return nopRecorder{}
 }
 
 func (sc *Scheduler) log() *slog.Logger {

@@ -536,3 +536,110 @@ func seedToken(t *testing.T, s *store.Store, calID int64, token string) {
 		t.Fatal(err)
 	}
 }
+
+type fakeRecorder struct {
+	mu      sync.Mutex
+	reports []SyncReport
+	holds   []time.Duration
+}
+
+func (r *fakeRecorder) RecordSync(rep SyncReport) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reports = append(r.reports, rep)
+}
+
+func (r *fakeRecorder) RecordHold(_ model.Account, d time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.holds = append(r.holds, d)
+}
+
+func (r *fakeRecorder) snapshot() ([]SyncReport, []time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]SyncReport(nil), r.reports...), append([]time.Duration(nil), r.holds...)
+}
+
+func TestSchedulerRecordsSyncOutcomes(t *testing.T) {
+	s, acct, cal := schedulerFixture(t)
+	p := &tokenRecorder{failAt: map[int]bool{0: true, 1: true}}
+	rec := &fakeRecorder{}
+	sc := &Scheduler{
+		Store:     s,
+		Provider:  func(context.Context, model.Account) (provider.Provider, error) { return p, nil },
+		Normalize: normalize.Event,
+		Config: SchedulerConfig{
+			Interval: 5 * time.Millisecond, Jitter: -1, MaxBackoff: 10 * time.Millisecond,
+			DegradedAfter: 2, Rescan: time.Hour, FullResync: time.Hour,
+		},
+		Log:     discardLog(),
+		Metrics: rec,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- sc.Run(ctx) }()
+	waitUntil(t, 2*time.Second, func() bool {
+		reps, _ := rec.snapshot()
+		return len(reps) >= 4
+	})
+	cancel()
+	<-done
+
+	reps, _ := rec.snapshot()
+	type outcome struct {
+		Full, OK, Degraded bool
+		Failures           int
+	}
+	want := []outcome{
+		{Full: true, OK: false, Failures: 1},
+		{Full: true, OK: false, Failures: 2, Degraded: true},
+		{Full: true, OK: true}, // the failed full sync stayed due
+		{Full: false, OK: true},
+	}
+	for i, w := range want {
+		r := reps[i]
+		got := outcome{Full: r.Full, OK: r.OK, Degraded: r.Degraded, Failures: r.Failures}
+		if got != w {
+			t.Errorf("report %d = %+v, want %+v", i, got, w)
+		}
+		if r.Calendar.ID != cal.ID || r.Account.ID != acct.ID {
+			t.Errorf("report %d for calendar %d account %d, want %d/%d", i, r.Calendar.ID, r.Account.ID, cal.ID, acct.ID)
+		}
+		if r.Duration <= 0 {
+			t.Errorf("report %d duration = %v, want > 0", i, r.Duration)
+		}
+	}
+}
+
+func TestSchedulerRecordsThrottleHold(t *testing.T) {
+	s, _, _ := schedulerFixture(t)
+	const retry = 50 * time.Millisecond
+	p := &throttledProvider{retry: retry, calls: map[string][]time.Time{}}
+	rec := &fakeRecorder{}
+	sc := &Scheduler{
+		Store:     s,
+		Provider:  func(context.Context, model.Account) (provider.Provider, error) { return p, nil },
+		Normalize: normalize.Event,
+		Config:    SchedulerConfig{Interval: 5 * time.Millisecond, Jitter: -1, Rescan: time.Hour},
+		Log:       discardLog(),
+		Metrics:   rec,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- sc.Run(ctx) }()
+	waitUntil(t, 2*time.Second, func() bool {
+		reps, _ := rec.snapshot()
+		return len(reps) >= 2
+	})
+	cancel()
+	<-done
+
+	reps, holds := rec.snapshot()
+	if len(holds) != 1 || holds[0] != retry {
+		t.Errorf("holds = %v, want [%v]", holds, retry)
+	}
+	if reps[0].OK || !reps[1].OK {
+		t.Errorf("reports OK = %v, %v; want a failure then a success", reps[0].OK, reps[1].OK)
+	}
+}
