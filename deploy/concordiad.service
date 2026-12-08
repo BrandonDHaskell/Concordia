@@ -15,7 +15,9 @@ StateDirectory=concordia
 ConfigurationDirectory=concordia
 
 # OAuth client secret, encrypted at rest. Create with:
-#   systemd-creds encrypt client_secret.json /etc/concordia/google_oauth.cred
+#   systemd-creds encrypt --name=google_oauth client_secret.json /etc/concordia/google_oauth.cred
+# --name must match the name below: without it the embedded name is the output
+# filename ("google_oauth.cred") and decryption fails its name check.
 # The runtime refresh token is written by the app to
 # $STATE_DIRECTORY/tokens/<credential_ref>.json (0600).
 LoadCredentialEncrypted=google_oauth:/etc/concordia/google_oauth.cred

@@ -89,8 +89,10 @@ http://tranquility:8080/dav/principal/
 ```
 
 It discovers one collection per person (`.../cal/p-<name>/`) and one per view
-(`.../cal/v-<view>/`). Writes are refused. There is no `sync-collection` yet, so
-clients do periodic full pulls; set the refresh interval to a few minutes.
+(`.../cal/v-<view>/`). Writes are refused. Each event's ETag is a hash of its
+content, so a client refresh lists the ETags in one request and downloads only
+the events that changed; a few minutes is a fine refresh interval. The
+`sync-collection` REPORT is not supported (see M5 in the outline).
 
 **ICS subscription** (anything that takes a URL):
 

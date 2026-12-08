@@ -276,6 +276,14 @@ CalDAV collection per person plus configured views.
 DAVx5 and KOrganizer do incremental pulls. This is the point the household
 actually starts using it.
 
+*Status:* collections shipped; `sync-collection` is deferred. Neither
+go-webdav v0.7.0 nor v0.8.0 implements it on the server side, so it would mean
+intercepting the REPORT and injecting `sync-token` and `supported-report-set`
+into PROPFIND, plus a `dav_resources` change-log table. The gain is small:
+ETags are content hashes, stable across re-materialization, so clients
+already list ETags and fetch only changed events. Revisit if refreshes prove
+slow in practice.
+
 **M6. Web view.** Merged agenda, per-person columns, free/busy overlap and
 conflict detection, filter chips, SSE live update.
 
