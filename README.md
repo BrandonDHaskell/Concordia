@@ -35,10 +35,10 @@ readable with `curl` (the series are listed in the runbook).
 
 Three layers, applied when occurrences are materialized:
 
-- **Owner** — every account belongs to a person; every occurrence inherits it.
-- **Source labels** — a Google event's color and an Outlook event's categories
+- **Owner**: every account belongs to a person; every occurrence inherits it.
+- **Source labels**: a Google event's color and an Outlook event's categories
   become tags automatically, no config.
-- **Rules** — an ordered `[[rule]]` list in config, each matching one of
+- **Rules**: an ordered `[[rule]]` list in config, each matching one of
   `match_calendar` / `match_title` / `match_location` (regexps) with an action:
 
   ```toml
