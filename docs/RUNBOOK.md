@@ -1,5 +1,156 @@
 # Concordia runbook
 
+## Install and upgrade
+
+Concordia runs on `tranquility` as the `concordiad` systemd service, under a
+system user `concordia`. Its state (database, OAuth tokens, backups) lives in
+`/var/lib/concordia`, and its config and encrypted client secret in
+`/etc/concordia`.
+
+### Build
+
+Build on a workstation. The binary is pure Go (no cgo), so it cross-compiles
+for any target. Match `GOARCH` to the host: `ssh tranquility uname -m` prints
+`x86_64` for `amd64` or `aarch64` for `arm64`.
+
+```
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o bin/concordiad ./cmd/concordiad
+scp bin/concordiad deploy/concordiad.service deploy/concordia-backup.service \
+    deploy/concordia-backup.timer deploy/config.example.toml tranquility:
+```
+
+The commands below run on `tranquility`, from the directory the files were
+copied to.
+
+### First install
+
+1. Create the service user:
+
+   ```
+   sudo useradd --system --no-create-home --home-dir /var/lib/concordia \
+       --shell /usr/sbin/nologin concordia
+   ```
+
+2. Install the binary:
+
+   ```
+   sudo install -m 0755 concordiad /usr/local/bin/concordiad
+   ```
+
+3. Install and edit the config:
+
+   ```
+   sudo install -d -m 0755 /etc/concordia
+   sudo install -m 0640 -g concordia config.example.toml /etc/concordia/config.toml
+   sudoedit /etc/concordia/config.toml
+   ```
+
+   - `listen`: `127.0.0.1` is reachable only from the host itself. For phones
+     and the wall tablet, use `0.0.0.0:8080` or the host's LAN address. There
+     is no authentication (see the README's Access section), so never forward
+     this port from the internet.
+   - `database`: `/var/lib/concordia/concordia.db`.
+   - Delete the `[google] credential_file` line: in production the client
+     secret comes from the systemd credential.
+   - Delete any `provider = "icloud"` account: iCloud is not implemented yet.
+   - Set the real accounts, rules, views and `timezone`.
+
+   The config holds no secrets (the Graph client id is public), so it is
+   readable by the `concordia` group.
+
+4. Encrypt the Google OAuth client secret (skip if there are no Google
+   accounts):
+
+   ```
+   sudo systemd-creds encrypt --name=google_oauth client_secret_XXXX.json /etc/concordia/google_oauth.cred
+   rm client_secret_XXXX.json
+   ```
+
+   The credential is bound to this host's key, so it cannot be decrypted
+   elsewhere. `--name` must be `google_oauth` to match the unit.
+
+   With no Google accounts, there is no `.cred` file, and systemd refuses to
+   start a unit whose credential file is missing. Remove the
+   `LoadCredentialEncrypted=` line from the unit in that case.
+
+5. Install and start the service:
+
+   ```
+   sudo install -m 0644 concordiad.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now concordiad
+   ```
+
+   systemd creates `/var/lib/concordia` owned by `concordia`, and the daemon
+   creates the database and applies migrations on its first start. With no
+   accounts authorized yet it serves an empty agenda.
+
+6. Authorize each account. `concordiad auth` needs the same state directory
+   and client secret as the service, so run it as a transient unit with the
+   same settings (drop the `LoadCredentialEncrypted` property for Graph):
+
+   ```
+   sudo systemd-run --pty --wait --collect \
+       -p User=concordia -p Group=concordia -p StateDirectory=concordia \
+       -p LoadCredentialEncrypted=google_oauth:/etc/concordia/google_oauth.cred \
+       /usr/local/bin/concordiad auth google --account Gmail -config /etc/concordia/config.toml
+   ```
+
+   It prints an authorization URL whose redirect points at
+   `127.0.0.1:<port>` on `tranquility`. To finish in a workstation's browser,
+   forward that port from a second terminal, then open the URL locally:
+
+   ```
+   ssh -N -L <port>:127.0.0.1:<port> tranquility
+   ```
+
+   The flow times out after five minutes. On success it lists the account's
+   calendars. The running daemon picks the account up within `rescan`
+   (default 5 minutes), or at once after `sudo systemctl restart concordiad`.
+
+7. Check it:
+
+   ```
+   systemctl status concordiad
+   journalctl -u concordiad -f
+   curl -s http://127.0.0.1:8080/healthz
+   curl -s http://127.0.0.1:8080/metrics | grep -v '^#'
+   ```
+
+   Each calendar logs a `calendar window resynced` line after its first full
+   sync, and its series appear in `/metrics`. Then open the web view from
+   another machine on the LAN. If it does not load there, check the `listen`
+   address and any host firewall: port 8080 needs to be open to the LAN only.
+
+8. Install the backup timer: see
+   [Install the daily timer](#install-the-daily-timer).
+
+### Upgrade
+
+```
+sudo systemctl start concordia-backup.service        # snapshot first; waits until done
+sudo cp -p /usr/local/bin/concordiad /usr/local/bin/concordiad.prev
+sudo install -m 0755 concordiad /usr/local/bin/concordiad
+sudo systemctl restart concordiad
+journalctl -u concordiad -n 30
+```
+
+If the release changed a unit file, install it and run
+`sudo systemctl daemon-reload` before the restart. The daemon applies any new
+migrations on startup.
+
+### Roll back
+
+```
+sudo install -m 0755 /usr/local/bin/concordiad.prev /usr/local/bin/concordiad
+sudo systemctl restart concordiad
+```
+
+That is enough when the release added no migration (no new file under
+`migrations/` between the two versions). If it did, the old binary would run
+against a schema it does not know: also restore the snapshot taken before the
+upgrade, following [Restore](#restore), before starting the old binary.
+
 ## Backup and restore
 
 ### What is backed up
