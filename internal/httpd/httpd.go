@@ -48,7 +48,9 @@ type Config struct {
 	DisplayTZ *time.Location
 	// DAVHandler is mounted at /dav/ when non-nil.
 	DAVHandler http.Handler
-	Log        *slog.Logger
+	// Metrics is mounted at GET /metrics when non-nil.
+	Metrics http.Handler
+	Log     *slog.Logger
 	// WatchInterval is how often the daemon polls for a data change to push
 	// over SSE. Defaults to 2s.
 	WatchInterval time.Duration
@@ -96,6 +98,9 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("GET /feeds/{name}", s.handleFeed)
 	if cfg.DAVHandler != nil {
 		mux.Handle("/dav/", cfg.DAVHandler)
+	}
+	if cfg.Metrics != nil {
+		mux.Handle("GET /metrics", cfg.Metrics)
 	}
 
 	s.srv = &http.Server{

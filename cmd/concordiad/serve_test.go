@@ -63,7 +63,7 @@ func TestBuildServerServesFeedsAndDAV(t *testing.T) {
 		Views:    []config.View{{Name: "no-work", Predicate: "not tag:work"}},
 	}
 
-	srv, err := buildServer(cfg, st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv, err := buildServer(cfg, st, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	if err != nil {
 		t.Fatalf("buildServer: %v", err)
 	}

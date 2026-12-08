@@ -2,6 +2,7 @@ package main
 
 import (
 	"log/slog"
+	"net/http"
 
 	"github.com/bhaskell/Concordia/internal/config"
 	"github.com/bhaskell/Concordia/internal/davd"
@@ -11,8 +12,8 @@ import (
 
 // buildServer assembles the daemon's HTTP server: the CalDAV collections plus
 // ICS feeds, one merged plus one per person and one per configured view, over
-// the config window.
-func buildServer(cfg *config.Config, st *store.Store, log *slog.Logger) (*httpd.Server, error) {
+// the config window. metrics, when non-nil, is served at /metrics.
+func buildServer(cfg *config.Config, st *store.Store, log *slog.Logger, metrics http.Handler) (*httpd.Server, error) {
 	parsed, err := cfg.ParsedViews()
 	if err != nil {
 		return nil, err
@@ -49,6 +50,7 @@ func buildServer(cfg *config.Config, st *store.Store, log *slog.Logger) (*httpd.
 		WindowBack:    wb,
 		WindowFwd:     wf,
 		DAVHandler:    backend.Handler(),
+		Metrics:       metrics,
 		Log:           log,
 	}), nil
 }

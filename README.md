@@ -28,7 +28,8 @@ redaction to everything already stored. A calendar that keeps failing is logged
 degraded and its error shows on the web view. `concordiad occurrences [--view …]` prints the
 current agenda from the terminal. `concordiad backup` writes a verified database
 snapshot; see [docs/RUNBOOK.md](docs/RUNBOOK.md) for the daily timer and
-restore steps.
+restore steps. `GET /metrics` serves sync health in Prometheus text format,
+readable with `curl` (the series are listed in the runbook).
 
 ## Filtering
 

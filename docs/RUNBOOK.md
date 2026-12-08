@@ -107,3 +107,67 @@ view until each account is re-authorized with `concordiad auth`.
 Not automated yet. Snapshots stay on `tranquility` until a transfer to the Pi is
 set up. Until then, copy one off by hand when it matters, for example before an
 upgrade or a disk change.
+
+## Metrics
+
+The daemon serves `GET /metrics` on its web listener, in Prometheus text
+format. Read it with `curl` (use the `listen` address from
+`/etc/concordia/config.toml`):
+
+```
+curl -s http://127.0.0.1:8080/metrics | grep -v '^#'
+```
+
+A Prometheus server or agent can scrape the same URL unchanged.
+
+### Per calendar
+
+Labelled `calendar`, `account` (display names) and `provider`. A calendar
+appears after its first sync attempt.
+
+| Series | Type | Meaning |
+|---|---|---|
+| `concordia_syncs_total` | counter | Sync attempts, also labelled `kind` (`delta` or `full`) and `result` (`ok` or `error`) |
+| `concordia_sync_duration_seconds` | gauge | Duration of the most recent attempt |
+| `concordia_last_success_timestamp_seconds` | gauge | Unix time of the most recent success |
+| `concordia_consecutive_failures` | gauge | Failures since the last success |
+| `concordia_calendar_degraded` | gauge | 1 once failures reach `degraded_after` |
+| `concordia_events_changed_total` | counter | Events written by successful syncs |
+| `concordia_events_deleted_total` | counter | Events tombstoned by successful syncs |
+| `concordia_occurrences_rebuilt_total` | counter | Occurrences rebuilt by successful syncs |
+
+### Per account
+
+Labelled `account` and `provider`. Throttling is per mailbox, so a hold pauses
+every calendar on the account.
+
+| Series | Type | Meaning |
+|---|---|---|
+| `concordia_throttle_holds_total` | counter | Times a provider throttled the account |
+| `concordia_throttle_hold_seconds_total` | counter | Total `Retry-After` time asked for |
+
+### Process
+
+| Series | Type | Meaning |
+|---|---|---|
+| `concordia_uptime_seconds` | gauge | Seconds since the daemon started |
+| `concordia_db_size_bytes` | gauge | Database file plus its WAL |
+| `concordia_last_backup_age_seconds` | gauge | Seconds since the newest snapshot in `/var/lib/concordia/backups` |
+
+A file-based series is left out of the output, not reported as zero, when there
+is nothing to measure (no database file, no snapshots yet). The backup age
+only covers the default directory, so snapshots written with `--out` elsewhere
+do not count.
+
+### What to look for
+
+- `concordia_calendar_degraded` at 1: the calendar has failed repeatedly. The
+  web view shows its error; `journalctl -u concordiad` has the detail.
+- `concordia_last_backup_age_seconds` above about 26 hours (daily timer plus
+  its randomized delay): the backup timer is not running. See
+  [Check that backups are running](#check-that-backups-are-running).
+- `concordia_throttle_hold_seconds_total` growing fast: a provider is
+  throttling the account, and syncs for it are paused accordingly.
+
+Labels never carry tokens, URLs or error text. Counters reset when the daemon
+restarts.
