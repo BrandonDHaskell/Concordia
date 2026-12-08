@@ -195,3 +195,25 @@ func TestDAVMountAndRun(t *testing.T) {
 		t.Fatalf("Run returned %v", err)
 	}
 }
+
+func TestMetricsMount(t *testing.T) {
+	st := testStore(t)
+	if rec := do(t, newServer(t, st), http.MethodGet, "/metrics", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("/metrics without a handler = %d, want 404", rec.Code)
+	}
+
+	s := New(Config{
+		Store: st,
+		Metrics: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			io.WriteString(w, "up 1\n")
+		}),
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	rec := do(t, s, http.MethodGet, "/metrics", nil)
+	if rec.Code != http.StatusOK || rec.Body.String() != "up 1\n" {
+		t.Errorf("/metrics = %d %q", rec.Code, rec.Body.String())
+	}
+	if rec := do(t, s, http.MethodPost, "/metrics", nil); rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /metrics = %d, want 405", rec.Code)
+	}
+}

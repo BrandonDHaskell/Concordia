@@ -13,7 +13,7 @@ import (
 )
 
 // buildScheduler assembles the background sync scheduler.
-func buildScheduler(cfg *config.Config, st *store.Store, log *slog.Logger) (*syncer.Scheduler, error) {
+func buildScheduler(cfg *config.Config, st *store.Store, log *slog.Logger, rec syncer.Recorder) (*syncer.Scheduler, error) {
 	engine, err := rulesEngine(cfg)
 	if err != nil {
 		return nil, err
@@ -42,6 +42,7 @@ func buildScheduler(cfg *config.Config, st *store.Store, log *slog.Logger) (*syn
 			Rescan:        cfg.Sync.Rescan.Duration(),
 			FullResync:    cfg.Sync.FullResync.Duration(),
 		},
-		Log: log,
+		Log:     log,
+		Metrics: rec,
 	}, nil
 }

@@ -18,6 +18,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/bhaskell/Concordia/internal/config"
 	"github.com/bhaskell/Concordia/internal/store"
@@ -88,7 +89,8 @@ func runDaemon(configPath string, migrateOnly bool, log *slog.Logger) error {
 		return nil
 	}
 
-	srv, err := buildServer(cfg, st, log)
+	met := newDaemonMetrics(cfg.Server.Database, backupDir(cfg), time.Now())
+	srv, err := buildServer(cfg, st, log, met.reg.Handler())
 	if err != nil {
 		return err
 	}
@@ -102,7 +104,7 @@ func runDaemon(configPath string, migrateOnly bool, log *slog.Logger) error {
 		"http": srv.Run,
 	}
 	if cfg.SchedulerEnabled() {
-		sched, err := buildScheduler(cfg, st, log)
+		sched, err := buildScheduler(cfg, st, log, met)
 		if err != nil {
 			return err
 		}
