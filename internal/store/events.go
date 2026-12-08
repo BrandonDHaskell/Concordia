@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -124,12 +125,32 @@ func (s *Store) LiveEvents(ctx context.Context, tx *sql.Tx, calendarID int64) (m
 	return out, rows.Err()
 }
 
+// uidBatch keeps each EventsByUIDs query well under SQLite's limit of 32766
+// bound parameters: a Graph full sync passes one uid per occurrence, which can
+// exceed that limit on a busy calendar.
+const uidBatch = 500
+
 // EventsByUIDs loads every event row (masters and overrides, deleted or not)
 // for the given uids in a calendar, so the expander sees a whole series.
 func (s *Store) EventsByUIDs(ctx context.Context, tx *sql.Tx, calendarID int64, uids []string) ([]model.Event, error) {
-	if len(uids) == 0 {
-		return nil, nil
+	// Duplicates would otherwise return the same rows twice when they land in
+	// different batches.
+	uids = slices.Clone(uids)
+	slices.Sort(uids)
+	uids = slices.Compact(uids)
+
+	var out []model.Event
+	for batch := range slices.Chunk(uids, uidBatch) {
+		evs, err := eventsByUIDBatch(ctx, tx, calendarID, batch)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, evs...)
 	}
+	return out, nil
+}
+
+func eventsByUIDBatch(ctx context.Context, tx *sql.Tx, calendarID int64, uids []string) ([]model.Event, error) {
 	placeholders := strings.Repeat("?,", len(uids))
 	placeholders = placeholders[:len(placeholders)-1]
 
