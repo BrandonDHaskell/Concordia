@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 
@@ -296,4 +297,48 @@ func mustLoadLocation(t *testing.T, name string) *time.Location {
 		t.Skipf("zone %s unavailable: %v", name, err)
 	}
 	return loc
+}
+
+// A Graph full sync passes one uid per occurrence, so the lookup must cope
+// with more uids than SQLite allows bound parameters (32766).
+func TestEventsByUIDsBeyondParameterLimit(t *testing.T) {
+	s, ctx := migratedStore(t)
+	cal := calendarFixture(t, ctx, s)
+
+	const n = 40000
+	uids := make([]string, 0, n+1)
+	inTx(t, ctx, s, func(tx *sql.Tx) error {
+		for i := range n {
+			uid := fmt.Sprintf("u%05d@graph", i)
+			uids = append(uids, uid)
+			if _, err := s.UpsertEvent(ctx, tx, model.Event{
+				CalendarID: cal.ID, RemoteID: uid, UID: uid,
+				Status: model.StatusConfirmed,
+				Start:  time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC),
+				End:    time.Date(2026, 9, 1, 13, 0, 0, 0, time.UTC),
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	// A repeated uid must not return its row twice.
+	uids = append(uids, uids[0])
+
+	var got []model.Event
+	inTx(t, ctx, s, func(tx *sql.Tx) error {
+		var err error
+		got, err = s.EventsByUIDs(ctx, tx, cal.ID, uids)
+		return err
+	})
+	if len(got) != n {
+		t.Fatalf("got %d events, want %d", len(got), n)
+	}
+	seen := make(map[string]bool, n)
+	for _, ev := range got {
+		if seen[ev.UID] {
+			t.Fatalf("uid %s returned twice", ev.UID)
+		}
+		seen[ev.UID] = true
+	}
 }
