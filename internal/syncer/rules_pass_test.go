@@ -64,7 +64,7 @@ func TestRulesPassTagsExcludeRedact(t *testing.T) {
 		token: "S1",
 	}}}
 
-	res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon")
+	res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex")
 	if err != nil {
 		t.Fatalf("Calendar: %v", err)
 	}

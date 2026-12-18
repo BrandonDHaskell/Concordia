@@ -1,6 +1,6 @@
 // Package views parses and evaluates the named-view predicates from config. A
 // predicate is a boolean expression over an occurrence's owner and tags, for
-// example: owner:brandon and not tag:work
+// example: owner:alex and not tag:work
 //
 // Grammar:
 //

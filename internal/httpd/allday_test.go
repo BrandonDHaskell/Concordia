@@ -26,7 +26,7 @@ func TestAllDayEventsLandOnTheirOwnDateWestOfUTC(t *testing.T) {
 	}
 
 	acct, _ := st.UpsertAccount(ctx, model.Account{
-		Person: "kim", Provider: model.ProviderGoogle,
+		Person: "sam", Provider: model.ProviderGoogle,
 		DisplayName: "K", CredentialRef: "k", Enabled: true,
 	})
 	cal, _ := st.UpsertCalendar(ctx, model.Calendar{AccountID: acct.ID, RemoteID: "f", DisplayName: "Family", Enabled: true})
@@ -42,7 +42,7 @@ func TestAllDayEventsLandOnTheirOwnDateWestOfUTC(t *testing.T) {
 				return err
 			}
 			return st.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{
-				EventID: id, Owner: "kim", Summary: summary,
+				EventID: id, Owner: "sam", Summary: summary,
 				AllDay: allDay, Start: start, End: end,
 			}})
 		})

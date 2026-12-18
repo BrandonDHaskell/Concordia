@@ -42,7 +42,7 @@ func newSyncer(t *testing.T) (*Syncer, context.Context, model.Calendar) {
 	ctx := context.Background()
 
 	acct, err := s.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGoogle,
+		Person: "alex", Provider: model.ProviderGoogle,
 		DisplayName: "Gmail", CredentialRef: "gmail", Enabled: true,
 	})
 	if err != nil {
@@ -103,7 +103,7 @@ func TestCalendarInitialSync(t *testing.T) {
 		token: "SYNC1",
 	}}}
 
-	res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon")
+	res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex")
 	if err != nil {
 		t.Fatalf("Calendar: %v", err)
 	}
@@ -136,12 +136,12 @@ func TestCalendarIncrementalTombstone(t *testing.T) {
 		{delta: provider.Delta{Deleted: []string{"d1"}}, token: "SYNC2"},
 	}}
 
-	if _, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon"); err != nil {
+	if _, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex"); err != nil {
 		t.Fatalf("first sync: %v", err)
 	}
 
 	cal.SyncToken = "SYNC1"
-	res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon")
+	res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex")
 	if err != nil {
 		t.Fatalf("second sync: %v", err)
 	}
@@ -177,7 +177,7 @@ func TestCalendarOverrideThenCancelReappears(t *testing.T) {
 
 	run := func(token string) Result {
 		cal.SyncToken = token
-		res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon")
+		res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex")
 		if err != nil {
 			t.Fatalf("sync at %s: %v", token, err)
 		}
@@ -213,11 +213,11 @@ func TestCalendarFullResyncReconciles(t *testing.T) {
 		}, token: "SYNC9"},
 	}}
 
-	if _, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon"); err != nil {
+	if _, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex"); err != nil {
 		t.Fatalf("first: %v", err)
 	}
 	cal.SyncToken = "SYNC1"
-	res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon")
+	res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex")
 	if err != nil {
 		t.Fatalf("resync: %v", err)
 	}
@@ -276,7 +276,7 @@ func TestCalendarFullSyncSlidesWindow(t *testing.T) {
 	run := func(token string) Result {
 		t.Helper()
 		cal.SyncToken = token
-		res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon")
+		res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex")
 		if err != nil {
 			t.Fatalf("sync from %q: %v", token, err)
 		}
@@ -340,7 +340,7 @@ func TestCalendarSkipsBadEvents(t *testing.T) {
 				token: "SYNC1",
 			}}}
 
-			res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon")
+			res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex")
 			if err != nil {
 				t.Fatalf("Calendar: %v", err)
 			}
@@ -368,11 +368,11 @@ func TestCalendarFullResyncKeepsUnparseableEvent(t *testing.T) {
 		}, token: "SYNC2"},
 	}}
 
-	if _, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon"); err != nil {
+	if _, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex"); err != nil {
 		t.Fatalf("first: %v", err)
 	}
 	cal.SyncToken = "SYNC1"
-	res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon")
+	res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex")
 	if err != nil {
 		t.Fatalf("resync: %v", err)
 	}
@@ -398,7 +398,7 @@ func TestCalendarBumpsChangeSeqOnlyOnChange(t *testing.T) {
 
 	for i, w := range want {
 		cal.SyncToken = "SYNC" // not empty, so each step is a delta
-		if _, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon"); err != nil {
+		if _, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex"); err != nil {
 			t.Fatalf("step %d: %v", i, err)
 		}
 		got, err := sy.Store.ChangeSeq(ctx)
@@ -433,11 +433,11 @@ func TestFullSyncPurgesOldTombstones(t *testing.T) {
 	}}
 
 	cal.SyncToken = "SYNC1" // delta
-	if res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon"); err != nil || res.Purged != 0 {
+	if res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex"); err != nil || res.Purged != 0 {
 		t.Fatalf("delta: purged %d, err %v; want 0", res.Purged, err)
 	}
 	cal.SyncToken = "" // full
-	res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon")
+	res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex")
 	if err != nil {
 		t.Fatal(err)
 	}

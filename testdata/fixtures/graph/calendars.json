@@ -6,7 +6,7 @@
       "name": "Calendar",
       "isDefaultCalendar": true,
       "canEdit": true,
-      "owner": { "name": "Brandon", "address": "brandon@contoso.com" }
+      "owner": { "name": "Alex", "address": "alex@contoso.com" }
     },
     {
       "id": "cal2",

@@ -45,7 +45,7 @@ func storedSummaries(t *testing.T, s *store.Store, ctx context.Context, calID in
 
 func TestCalendarAbortsWhenRedactionTurnsOnMidSync(t *testing.T) {
 	sy, ctx, cal := newSyncer(t) // cal.Redact is false
-	_, err := sy.Calendar(ctx, redactingProvider{sy.Store}, normalize.Event, cal, model.ProviderGoogle, "brandon")
+	_, err := sy.Calendar(ctx, redactingProvider{sy.Store}, normalize.Event, cal, model.ProviderGoogle, "alex")
 	if !errors.Is(err, ErrRedactionChanged) {
 		t.Fatalf("err = %v, want ErrRedactionChanged", err)
 	}
@@ -56,7 +56,7 @@ func TestCalendarAbortsWhenRedactionTurnsOnMidSync(t *testing.T) {
 	// The retry reloads the calendar and normalizes under the new policy.
 	cal, _ = sy.Store.CalendarByID(ctx, cal.ID)
 	p := &scriptedProvider{steps: []step{{delta: provider.Delta{Changed: []provider.RawEvent{changed("d1", oneShot)}}, token: "SYNC1"}}}
-	if _, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon"); err != nil {
+	if _, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "alex"); err != nil {
 		t.Fatal(err)
 	}
 	if got := storedSummaries(t, sy.Store, ctx, cal.ID); len(got) != 1 || got[0] != model.RedactedSummary {

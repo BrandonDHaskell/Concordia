@@ -17,7 +17,7 @@ func TestDegradedCalendarBanner(t *testing.T) {
 	ctx := context.Background()
 
 	acct, _ := st.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGoogle,
+		Person: "alex", Provider: model.ProviderGoogle,
 		DisplayName: "G", CredentialRef: "g", Enabled: true,
 	})
 	cal, _ := st.UpsertCalendar(ctx, model.Calendar{
@@ -27,7 +27,7 @@ func TestDegradedCalendarBanner(t *testing.T) {
 	s := New(Config{
 		Addr:      "127.0.0.1:0",
 		Store:     st,
-		Feeds:     []Feed{{Slug: "p-brandon", Name: "brandon", Owner: "brandon"}},
+		Feeds:     []Feed{{Slug: "p-alex", Name: "alex", Owner: "alex"}},
 		DisplayTZ: time.UTC,
 		Log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Now:       fixedNow,

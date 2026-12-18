@@ -74,19 +74,22 @@ name      = "no-work"
 predicate = "not tag:work"
 
 [[view]]
-name      = "brandon-kids"
-predicate = "owner:brandon and tag:kids"
+name      = "alex-kids"
+predicate = "owner:alex and tag:kids"
 ```
 
 Inspect the result: `concordiad occurrences [--owner X] [--tag Y] [--view Z] [--days N]`.
 
 ## Web view
 
-Open `http://tranquility:8080/` for the planning screen: upcoming events grouped
-by day, one colour per person, with filter chips for each person, each
-configured view, and the tags in view. Chips toggle a query param and update
-the page in place (htmx, no page reload). Set `[serve] timezone` to the wall
-tablet's zone.
+In the URLs below, `<server>` is the host Concordia runs on and 8080 is the port
+in `[server] listen`.
+
+Open `http://<server>:8080/` for the planning screen: upcoming events grouped by
+day, one colour per person, with filter chips for each person, each configured
+view, and the tags in view. Chips toggle a query param and update the page in
+place (htmx, no page reload). Set `[serve] timezone` to the zone
+events should be shown in.
 
 The page updates itself over SSE within a couple of seconds of a sync, keeping
 the active filters. Overlapping events are flagged, with a per-day count. The
@@ -99,7 +102,7 @@ The daemon serves read-only CalDAV and ICS on `[server] listen`.
 **CalDAV** (DAVx5, KOrganizer, iOS/macOS Calendar): point the client at
 
 ```
-http://tranquility:8080/dav/principal/
+http://<server>:8080/dav/principal/
 ```
 
 It discovers one collection per person (`.../cal/p-<name>/`) and one per view
@@ -111,9 +114,9 @@ the events that changed; a few minutes is a fine refresh interval. The
 **ICS subscription** (anything that takes a URL):
 
 ```
-http://tranquility:8080/feeds/all.ics          every person, merged
-http://tranquility:8080/feeds/p-<name>.ics      one person
-http://tranquility:8080/feeds/v-<view>.ics      one view
+http://<server>:8080/feeds/all.ics          every person, merged
+http://<server>:8080/feeds/p-<name>.ics      one person
+http://<server>:8080/feeds/v-<view>.ics      one view
 ```
 
 Set `[serve] summary_prefix = true` if a merged view needs `[owner]` on each

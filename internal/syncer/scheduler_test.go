@@ -47,7 +47,7 @@ func schedulerFixture(t *testing.T) (*store.Store, model.Account, model.Calendar
 	s := openStore(t)
 	ctx := context.Background()
 	acct, err := s.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGoogle,
+		Person: "alex", Provider: model.ProviderGoogle,
 		DisplayName: "Gmail", CredentialRef: "gmail", Enabled: true,
 	})
 	if err != nil {

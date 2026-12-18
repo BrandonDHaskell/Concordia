@@ -44,7 +44,7 @@ func TestViewPredicateLookup(t *testing.T) {
 func TestFormatOccurrence(t *testing.T) {
 	timed := store.OccurrenceRow{
 		StartLocal:   "2026-09-10T09:00:00-07:00",
-		Owner:        "brandon",
+		Owner:        "alex",
 		CalendarName: "Work",
 		Summary:      "Standup",
 		Tags:         []string{"work"},
@@ -60,7 +60,7 @@ func TestFormatOccurrence(t *testing.T) {
 	allDay := store.OccurrenceRow{
 		Start:        time.Date(2026, 9, 14, 0, 0, 0, 0, time.UTC),
 		AllDay:       true,
-		Owner:        "kim",
+		Owner:        "sam",
 		CalendarName: "Family",
 		Summary:      "Trip",
 	}

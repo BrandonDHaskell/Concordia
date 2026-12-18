@@ -1,7 +1,7 @@
 {
   "kind": "calendar#events",
   "etag": "\"d1etag\"",
-  "summary": "brandon@example.com",
+  "summary": "alex@example.com",
   "timeZone": "America/Los_Angeles",
   "nextSyncToken": "SYNC2",
   "items": [

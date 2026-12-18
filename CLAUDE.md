@@ -8,8 +8,8 @@ Concordia is a read-only household calendar aggregator. It pulls events from
 Google Calendar and Microsoft Graph (iCloud CalDAV is planned, not yet
 implemented), normalizes them into one SQLite store, and serves them back as
 filterable CalDAV collections, ICS feeds, and a live web view. It runs as a
-single systemd service on a LAN host named `tranquility`. See
-`docs/PROJECT_OUTLINE.md` for the full design.
+single systemd service on a LAN host. See `docs/PROJECT_OUTLINE.md` for the
+full design.
 
 ## Hard invariants
 
@@ -152,7 +152,8 @@ Cases that must stay covered:
 - `context.Context` first parameter on anything doing IO. Every provider call
   gets a timeout.
 - Migrations are numbered, forward-only, embedded with `go:embed`. Never edit
-  a migration that has been applied on `tranquility`, add a new one.
+  a migration that has been merged (any install may have applied it), add a
+  new one.
 - Config is TOML, loaded once at startup, validated eagerly. A malformed
   config fails at boot rather than at first sync.
 - SQLite in WAL mode, `busy_timeout` set, foreign keys on, `secure_delete`
@@ -181,6 +182,11 @@ make migrate     # apply migrations to the configured db
 Prose in docs, comments, and commit messages uses no em dashes. Use colons,
 commas, parentheses, or standard hyphens instead. Keep comments explaining
 why, not what.
+
+Write for anyone, on any setup. No real names, hostnames, LAN addresses, or
+assumptions about a particular home or office, in docs, examples, tests, or
+fixtures. Use `<server>` for the host, `alex` and `sam` for people,
+`example.com` for domains, and `192.0.2.x` for addresses.
 
 ## Working style
 

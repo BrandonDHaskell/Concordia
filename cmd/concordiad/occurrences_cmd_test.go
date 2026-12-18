@@ -28,7 +28,7 @@ func seedForOccurrences(t *testing.T, dbPath string) {
 	}
 
 	acct, _ := s.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGoogle,
+		Person: "alex", Provider: model.ProviderGoogle,
 		DisplayName: "Gmail", CredentialRef: "gmail", Enabled: true,
 	})
 	work, _ := s.UpsertCalendar(ctx, model.Calendar{AccountID: acct.ID, RemoteID: "w", DisplayName: "Work", Enabled: true})
@@ -54,9 +54,9 @@ func seedForOccurrences(t *testing.T, dbPath string) {
 		}
 	}
 
-	mk(work, "w1", "Standup", "brandon", 1, "work")
-	mk(fam, "f1", "Soccer", "brandon", 2, "kids", "tomato")
-	mk(fam, "f2", "Dinner", "kim", 3)
+	mk(work, "w1", "Standup", "alex", 1, "work")
+	mk(fam, "f1", "Soccer", "alex", 2, "kids", "tomato")
+	mk(fam, "f2", "Dinner", "sam", 3)
 }
 
 func captureStdout(t *testing.T, fn func() error) (string, error) {
@@ -89,8 +89,8 @@ name = "no-work"
 predicate = "not tag:work"
 
 [[view]]
-name = "brandons-kids"
-predicate = "tag:kids and owner:brandon"
+name = "alexs-kids"
+predicate = "tag:kids and owner:alex"
 `), 0o600)
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -111,9 +111,9 @@ predicate = "tag:kids and owner:brandon"
 		}
 	}
 
-	mine := run("--owner", "brandon")
+	mine := run("--owner", "alex")
 	if strings.Contains(mine, "Dinner") || !strings.Contains(mine, "Soccer") {
-		t.Errorf("--owner brandon wrong:\n%s", mine)
+		t.Errorf("--owner alex wrong:\n%s", mine)
 	}
 
 	noWork := run("--view", "no-work")
@@ -121,9 +121,9 @@ predicate = "tag:kids and owner:brandon"
 		t.Errorf("--view no-work wrong:\n%s", noWork)
 	}
 
-	kids := run("--view", "brandons-kids")
+	kids := run("--view", "alexs-kids")
 	if !strings.Contains(kids, "Soccer") || strings.Contains(kids, "Dinner") || strings.Contains(kids, "Standup") {
-		t.Errorf("--view brandons-kids wrong:\n%s", kids)
+		t.Errorf("--view alexs-kids wrong:\n%s", kids)
 	}
 
 	tagged := run("--tag", "tomato")

@@ -23,7 +23,7 @@ func utcWindow(fromY, fromM, fromD, toY, toM, toD int) model.Window {
 	}
 }
 
-const owner = "brandon"
+const owner = "alex"
 
 func starts(occs []model.Occurrence) []string {
 	out := make([]string, len(occs))

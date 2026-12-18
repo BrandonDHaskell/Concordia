@@ -62,7 +62,7 @@ func TestEndToEndGraphSync(t *testing.T) {
 	}
 
 	acct, err := st.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGraph,
+		Person: "alex", Provider: model.ProviderGraph,
 		DisplayName: "Work Outlook", CredentialRef: "work-outlook", Enabled: true,
 	})
 	if err != nil {

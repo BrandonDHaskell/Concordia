@@ -17,7 +17,7 @@ func TestColumnsLayoutRenders(t *testing.T) {
 		t.Fatalf("columns layout not rendered:\n%s", body)
 	}
 	// One column per configured person.
-	for _, p := range []string{"brandon", "kim"} {
+	for _, p := range []string{"alex", "sam"} {
 		if !strings.Contains(body, `class="col-head"><span class="dot"></span>`+p) {
 			t.Errorf("no column head for %q:\n%s", p, body)
 		}
@@ -52,13 +52,13 @@ func TestLayoutToggle(t *testing.T) {
 
 func TestColumnsFilterInteraction(t *testing.T) {
 	s := webServer(t)
-	// Filter to kim while in columns layout: filters compose with layout.
-	body := do(t, s, http.MethodGet, "/view?layout=columns&owner=kim", nil).Body.String()
+	// Filter to sam while in columns layout: filters compose with layout.
+	body := do(t, s, http.MethodGet, "/view?layout=columns&owner=sam", nil).Body.String()
 	if strings.Contains(body, "Standup") {
 		t.Errorf("owner filter not applied in columns layout:\n%s", body)
 	}
 	if !strings.Contains(body, "Soccer") {
-		t.Errorf("kim's event missing:\n%s", body)
+		t.Errorf("sam's event missing:\n%s", body)
 	}
 }
 
@@ -68,11 +68,11 @@ func TestGroupByDayColumns(t *testing.T) {
 	d := func(day, h int) time.Time { return time.Date(2026, 9, day, h, 0, 0, 0, loc) }
 
 	rows := []store.OccurrenceRow{
-		{EventUID: "a", Owner: "brandon", Summary: "AM", Start: d(9, 9), End: d(9, 10)},
-		{EventUID: "b", Owner: "kim", Summary: "Lunch", Start: d(9, 12), End: d(9, 13)},
-		{EventUID: "c", Owner: "brandon", Summary: "Next day", Start: d(10, 9), End: d(10, 10)},
+		{EventUID: "a", Owner: "alex", Summary: "AM", Start: d(9, 9), End: d(9, 10)},
+		{EventUID: "b", Owner: "sam", Summary: "Lunch", Start: d(9, 12), End: d(9, 13)},
+		{EventUID: "c", Owner: "alex", Summary: "Next day", Start: d(10, 9), End: d(10, 10)},
 	}
-	days := groupByDayColumns(rows, map[int]bool{}, []string{"brandon", "kim"}, loc, now)
+	days := groupByDayColumns(rows, map[int]bool{}, []string{"alex", "sam"}, loc, now)
 
 	if len(days) != 2 {
 		t.Fatalf("days = %d, want 2", len(days))
@@ -81,14 +81,14 @@ func TestGroupByDayColumns(t *testing.T) {
 	if len(day0.People) != 2 {
 		t.Fatalf("day 0 columns = %d, want 2", len(day0.People))
 	}
-	if day0.People[0].Name != "brandon" || len(day0.People[0].Events) != 1 {
-		t.Errorf("brandon column: %+v", day0.People[0])
+	if day0.People[0].Name != "alex" || len(day0.People[0].Events) != 1 {
+		t.Errorf("alex column: %+v", day0.People[0])
 	}
-	if day0.People[1].Name != "kim" || len(day0.People[1].Events) != 1 {
-		t.Errorf("kim column: %+v", day0.People[1])
+	if day0.People[1].Name != "sam" || len(day0.People[1].Events) != 1 {
+		t.Errorf("sam column: %+v", day0.People[1])
 	}
-	// Day 1: kim has nothing.
+	// Day 1: sam has nothing.
 	if len(days[1].People[1].Events) != 0 {
-		t.Errorf("kim should have no events on day 1")
+		t.Errorf("sam should have no events on day 1")
 	}
 }

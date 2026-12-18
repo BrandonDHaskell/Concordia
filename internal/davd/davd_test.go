@@ -38,7 +38,7 @@ func seededBackend(t *testing.T) (*Backend, *store.Store) {
 	}
 
 	acct, _ := st.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGoogle,
+		Person: "alex", Provider: model.ProviderGoogle,
 		DisplayName: "Gmail", CredentialRef: "gmail", Enabled: true,
 	})
 	work, _ := st.UpsertCalendar(ctx, model.Calendar{AccountID: acct.ID, RemoteID: "w", DisplayName: "Work", Enabled: true})
@@ -69,13 +69,13 @@ func seededBackend(t *testing.T) (*Backend, *store.Store) {
 		}
 	}
 
-	mk(work, "standup@x", "Standup", "brandon", 2, false, "work")
-	mk(fam, "soccer@x", "Soccer", "brandon", 3, false, "kids")
-	mk(fam, "trip@x", "Trip", "brandon", 5, true)
+	mk(work, "standup@x", "Standup", "alex", 2, false, "work")
+	mk(fam, "soccer@x", "Soccer", "alex", 3, false, "kids")
+	mk(fam, "trip@x", "Trip", "alex", 5, true)
 
 	noWork, _ := views.Parse("not tag:work")
 	b := New(st, Options{
-		People:     []string{"brandon"},
+		People:     []string{"alex"},
 		Views:      []View{{Name: "no-work", Predicate: noWork}},
 		WindowBack: 30 * 24 * time.Hour,
 		WindowFwd:  60 * 24 * time.Hour,
@@ -108,7 +108,7 @@ func TestListCalendars(t *testing.T) {
 	for _, cal := range cals {
 		got[cal.Path] = true
 	}
-	if !got["/dav/principal/cal/p-brandon/"] || !got["/dav/principal/cal/v-no-work/"] {
+	if !got["/dav/principal/cal/p-alex/"] || !got["/dav/principal/cal/v-no-work/"] {
 		t.Fatalf("collections = %v", got)
 	}
 }
@@ -117,7 +117,7 @@ func TestQueryPersonCollection(t *testing.T) {
 	b, _ := seededBackend(t)
 	c, _ := newClient(t, b)
 
-	objs, err := c.QueryCalendar(context.Background(), "/dav/principal/cal/p-brandon/", &caldav.CalendarQuery{
+	objs, err := c.QueryCalendar(context.Background(), "/dav/principal/cal/p-alex/", &caldav.CalendarQuery{
 		CompFilter: caldav.CompFilter{Name: ical.CompCalendar, Comps: []caldav.CompFilter{{Name: ical.CompEvent}}},
 		CompRequest: caldav.CalendarCompRequest{
 			Name: ical.CompCalendar, AllProps: true,
@@ -128,7 +128,7 @@ func TestQueryPersonCollection(t *testing.T) {
 		t.Fatalf("QueryCalendar: %v", err)
 	}
 	if len(objs) != 3 {
-		t.Fatalf("brandon has %d objects, want 3", len(objs))
+		t.Fatalf("alex has %d objects, want 3", len(objs))
 	}
 	for _, o := range objs {
 		if o.ETag == "" || !strings.HasSuffix(o.Path, ".ics") {
@@ -168,7 +168,7 @@ func TestGetSingleObject(t *testing.T) {
 	b, _ := seededBackend(t)
 	c, srv := newClient(t, b)
 
-	objs, err := c.QueryCalendar(context.Background(), "/dav/principal/cal/p-brandon/", &caldav.CalendarQuery{
+	objs, err := c.QueryCalendar(context.Background(), "/dav/principal/cal/p-alex/", &caldav.CalendarQuery{
 		CompFilter:  caldav.CompFilter{Name: ical.CompCalendar, Comps: []caldav.CompFilter{{Name: ical.CompEvent}}},
 		CompRequest: caldav.CalendarCompRequest{Name: ical.CompCalendar, AllProps: true},
 	})
@@ -185,7 +185,7 @@ func TestGetSingleObject(t *testing.T) {
 	}
 
 	// A missing object is 404.
-	resp, err := srv.Client().Get(srv.URL + "/dav/principal/cal/p-brandon/nope-123.ics")
+	resp, err := srv.Client().Get(srv.URL + "/dav/principal/cal/p-alex/nope-123.ics")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestWritesRefused(t *testing.T) {
 
 	body := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:x\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
 	for _, method := range []string{http.MethodPut, http.MethodDelete} {
-		req, _ := http.NewRequest(method, srv.URL+"/dav/principal/cal/p-brandon/x.ics", strings.NewReader(body))
+		req, _ := http.NewRequest(method, srv.URL+"/dav/principal/cal/p-alex/x.ics", strings.NewReader(body))
 		req.Header.Set("Content-Type", ical.MIMEType)
 		resp, err := srv.Client().Do(req)
 		if err != nil {
@@ -223,7 +223,7 @@ func TestSameEventOnTwoCalendarsIsTwoResources(t *testing.T) {
 	ctx := context.Background()
 
 	acct, _ := st.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGraph,
+		Person: "alex", Provider: model.ProviderGraph,
 		DisplayName: "Outlook", CredentialRef: "outlook", Enabled: true,
 	})
 	start := fixedNow().AddDate(0, 0, 4)
@@ -241,7 +241,7 @@ func TestSameEventOnTwoCalendarsIsTwoResources(t *testing.T) {
 				return err
 			}
 			return st.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{
-				EventID: id, Owner: "brandon", Summary: "Planning " + remote,
+				EventID: id, Owner: "alex", Summary: "Planning " + remote,
 				Start: start, End: start.Add(time.Hour),
 			}})
 		})
@@ -251,7 +251,7 @@ func TestSameEventOnTwoCalendarsIsTwoResources(t *testing.T) {
 	}
 
 	c, _ := newClient(t, b)
-	objs, err := c.QueryCalendar(ctx, "/dav/principal/cal/p-brandon/", &caldav.CalendarQuery{
+	objs, err := c.QueryCalendar(ctx, "/dav/principal/cal/p-alex/", &caldav.CalendarQuery{
 		CompFilter:  caldav.CompFilter{Name: ical.CompCalendar, Comps: []caldav.CompFilter{{Name: ical.CompEvent}}},
 		CompRequest: caldav.CalendarCompRequest{Name: ical.CompCalendar, AllProps: true},
 	})
@@ -292,7 +292,7 @@ func TestSnapshotFollowsChangeSeqAndTTL(t *testing.T) {
 	ctx := context.Background()
 	now := fixedNow()
 	b.now = func() time.Time { return now }
-	coll := b.bySlug["p-brandon"]
+	coll := b.bySlug["p-alex"]
 
 	count := func() int {
 		t.Helper()
@@ -305,7 +305,7 @@ func TestSnapshotFollowsChangeSeqAndTTL(t *testing.T) {
 	base := count()
 
 	// Write an occurrence without bumping change_seq: the cache is reused.
-	acct, _ := st.UpsertAccount(ctx, model.Account{Person: "brandon", Provider: model.ProviderGoogle, DisplayName: "Gmail", CredentialRef: "gmail", Enabled: true})
+	acct, _ := st.UpsertAccount(ctx, model.Account{Person: "alex", Provider: model.ProviderGoogle, DisplayName: "Gmail", CredentialRef: "gmail", Enabled: true})
 	cal, _ := st.UpsertCalendar(ctx, model.Calendar{AccountID: acct.ID, RemoteID: "w", DisplayName: "Work", Enabled: true})
 	start := now.AddDate(0, 0, 6)
 	write := func(bump bool) {
@@ -315,7 +315,7 @@ func TestSnapshotFollowsChangeSeqAndTTL(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if err := st.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{EventID: id, Owner: "brandon", Summary: "Late", Start: start, End: start.Add(time.Hour)}}); err != nil {
+			if err := st.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{EventID: id, Owner: "alex", Summary: "Late", Start: start, End: start.Add(time.Hour)}}); err != nil {
 				return err
 			}
 			if bump {

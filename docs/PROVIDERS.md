@@ -7,27 +7,39 @@ scopes are read-only; Concordia never writes upstream.
 
 ### 1. Create an OAuth client
 
-1. In the Google Cloud console, create (or reuse) a project for household
-   infrastructure.
+1. In the Google Cloud console, create (or reuse) a project.
 2. APIs & Services > Library: enable **Google Calendar API**.
-3. APIs & Services > OAuth consent screen: user type **External**, publishing
-   status can stay **Testing**. Add each household Google account as a test
-   user. Add the scope `.../auth/calendar.readonly`.
+3. APIs & Services > OAuth consent screen: user type **External**. Add the
+   scope `.../auth/calendar.readonly`, then publish the app so its status is
+   **In production**. Do this before authorizing any account: while an External
+   app is in **Testing**, Google expires its refresh tokens after 7 days, and
+   every account stops syncing until it is authorized again. An unverified app
+   shows a warning during authorization, which you can continue past, and is
+   limited to 100 users. If every account belongs to one Google Workspace
+   organization, user type **Internal** avoids both.
 4. APIs & Services > Credentials > Create credentials > OAuth client ID, type
    **Desktop app**. Download the JSON (`client_secret_*.json`). It contains an
    `installed` object with `client_id` and `client_secret`.
 
-The same client is shared by every Google account in the household.
+The same client is shared by every Google account Concordia reads.
+
+If accounts were authorized while the app was in Testing, publish it and then
+re-run `concordiad auth google` for each one to replace the expiring token.
 
 ### 2. Install the client secret
 
-**Production (tranquility):**
+**Production**, on the server itself (the encrypted file is bound to that host
+and cannot be decrypted elsewhere):
 
 ```
 sudo install -d -m 0755 /etc/concordia
-sudo systemd-creds encrypt client_secret_XXXX.json /etc/concordia/google_oauth.cred
+sudo systemd-creds encrypt --name=google_oauth client_secret_XXXX.json /etc/concordia/google_oauth.cred
 sudo rm client_secret_XXXX.json
 ```
+
+`--name=google_oauth` is required. Without it the credential takes its name from
+the output file (`google_oauth.cred`), decryption fails the name check, and the
+service does not start.
 
 The unit file already has
 `LoadCredentialEncrypted=google_oauth:/etc/concordia/google_oauth.cred`, so at
@@ -67,7 +79,7 @@ directory out of any backup set.
 
 ```
 concordiad sync-once --account Gmail            # all of the account's calendars
-concordiad sync-once --account Gmail --calendar brandon@example.com
+concordiad sync-once --account Gmail --calendar alex@example.com
 concordiad sync-once --account Gmail --full     # ignore the token, re-fetch the window
 ```
 

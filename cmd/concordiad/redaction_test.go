@@ -27,13 +27,13 @@ window_back = "60d"
 window_fwd  = "400d"
 
 [[account]]
-person           = "brandon"
+person           = "alex"
 provider         = "google"
 name             = "Gmail"
 redact_calendars = ["Work", "Typo"]
 
 [[account]]
-person   = "kim"
+person   = "sam"
 provider = "google"
 name     = "Not authorized yet"
 `), 0o600); err != nil {

@@ -58,14 +58,14 @@ func TestEndToEndGoogleSync(t *testing.T) {
 	}
 
 	acct, err := st.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGoogle,
+		Person: "alex", Provider: model.ProviderGoogle,
 		DisplayName: "Gmail", CredentialRef: "gmail", Enabled: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cal, err := st.UpsertCalendar(ctx, model.Calendar{
-		AccountID: acct.ID, RemoteID: "brandon@example.com",
+		AccountID: acct.ID, RemoteID: "alex@example.com",
 		DisplayName: "Primary", Enabled: true,
 	})
 	if err != nil {
