@@ -112,8 +112,8 @@ calendars(
 )
 
 events(
-  id, calendar_id, uid, recurrence_id, summary, location,
-  dtstart, dtend, is_all_day, tzid, rrule, exdates,
+  id, calendar_id, remote_id, uid, recurrence_id, summary, location,
+  dtstart, dtend, is_all_day, tzid, rrule, exdates, source_tags,
   status, etag, raw, updated_at, deleted_at
 )
 
@@ -129,19 +129,32 @@ occurrence_tags(
 views(
   name, predicate_json, kind  -- caldav | ics | both
 )
+
+change_seq(
+  id, seq  -- one row; bumped by every transaction that changes what is served
+)
 ```
 
 Notes:
 
-- All timed values stored UTC in `*_utc`, with `tzid` retained for display and
-  for correct DST-aware re-expansion.
+- Occurrence times are stored UTC in `*_utc`. Events keep `dtstart` with its
+  offset and the original `tzid`, for correct DST-aware re-expansion. Graph
+  events are the exception: expanded server-side and stored as UTC instances.
 - All-day events are floating dates. Store them as dates. Never coerce to
   UTC midnight, that is how an all-day event ends up on the wrong day for
   anyone west of UTC.
 - `occurrences` is derived state. It can be dropped and rebuilt from `events`
-  at any time. Nothing writes to it except the expander.
-- Rolling window: 60 days back, 400 days forward. Re-expanded nightly to keep
-  the window sliding, and per-event on delta.
+  at any time. Only the sync pass (expand, then rules) builds it.
+- Rolling window: 60 days back, 400 days forward. Each calendar does a full
+  sync every `full_resync` (default 24h) to slide the window, and re-expands
+  per series on delta. A full sync also purges tombstones from before the
+  window.
+- `events.remote_id` is the provider's per-calendar id that tombstones arrive
+  keyed by; `uid` is the iCalendar UID shared by a series and its overrides.
+- Calendars and accounts are disabled, never deleted, when a provider stops
+  listing them or config drops them. Their rows stay but are not served.
+- `redact` is set from config and changed only through a scrub
+  (`store.SetCalendarRedact`).
 
 ---
 
@@ -180,28 +193,31 @@ concordia/
 │   └── concordiad/main.go        entrypoint, wiring, signal handling
 ├── internal/
 │   ├── config/                   TOML load, validate, defaults
+│   ├── slug/                     served names: feed slugs, collections, refs
 │   ├── model/                    Event, Occurrence, Owner, Tag, View
 │   ├── store/                    SQLite access, migrations, queries
 │   ├── provider/
 │   │   ├── provider.go           Provider interface, Delta type
 │   │   ├── google/
 │   │   ├── graph/
-│   │   └── caldav/               iCloud and generic CalDAV
+│   │   └── caldav/               iCloud and generic CalDAV (planned)
 │   ├── auth/                     OAuth flows, token storage and refresh
 │   ├── normalize/                provider payload to model.Event
 │   ├── expand/                   RRULE expansion to occurrences
 │   ├── rules/                    tagging, exclusion, redaction
 │   ├── views/                    predicate evaluation
-│   ├── syncer/                   scheduler, backoff, delta orchestration
+│   ├── syncer/                   scheduler, discovery, backoff, delta sync
 │   ├── icsout/                   model to iCalendar serialization
 │   ├── davd/                     CalDAV server
-│   └── httpd/                    web UI, SSE, health
+│   ├── httpd/                    web UI, SSE, ICS feeds, health
+│   └── metrics/                  Prometheus text exposition, no client lib
 ├── migrations/                   NNNN_name.up.sql, embedded via go:embed
 ├── web/
 │   ├── templates/                html/template
 │   └── static/                   vendored htmx, CSS
 ├── deploy/
 │   ├── concordiad.service
+│   ├── concordia-backup.service  daily snapshot, with its .timer
 │   └── config.example.toml
 ├── testdata/
 │   ├── ics/                      golden files for expander tests
@@ -230,6 +246,11 @@ type Delta struct {
     Changed    []RawEvent
     Deleted    []string  // provider-local event IDs
     FullResync bool      // token was invalid, Changed is the complete window
+}
+
+// Implemented by every provider; the scheduler uses it on each rescan.
+type CalendarLister interface {
+    Calendars(ctx context.Context) ([]model.Calendar, error)
 }
 ```
 
