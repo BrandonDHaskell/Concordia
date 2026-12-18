@@ -273,6 +273,10 @@ func TestSetCalendarRedact(t *testing.T) {
 		t.Errorf("%d occurrences kept the old summary, want 0", occs)
 	}
 
+	if seq, _ := s.ChangeSeq(ctx); seq != 1 {
+		t.Errorf("change_seq after scrub = %d, want 1 so open views refresh", seq)
+	}
+
 	got, err := s.CalendarByID(ctx, cal.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -293,6 +297,10 @@ func TestSetCalendarRedact(t *testing.T) {
 	got, _ = s.CalendarByID(ctx, cal.ID)
 	if got.Redact || got.SyncToken != "" {
 		t.Errorf("calendar after redact off: redact=%v token=%q, want false and empty", got.Redact, got.SyncToken)
+	}
+	// Nothing visible changes until the resync, which bumps it itself.
+	if seq, _ := s.ChangeSeq(ctx); seq != 1 {
+		t.Errorf("change_seq after redact off = %d, want still 1", seq)
 	}
 }
 
