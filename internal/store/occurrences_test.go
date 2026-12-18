@@ -17,7 +17,7 @@ func seedOccurrences(t *testing.T) (*Store, context.Context) {
 	s, ctx := migratedStore(t)
 
 	acct, err := s.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGoogle,
+		Person: "alex", Provider: model.ProviderGoogle,
 		DisplayName: "Gmail", CredentialRef: "gmail", Enabled: true,
 	})
 	if err != nil {
@@ -49,10 +49,10 @@ func seedOccurrences(t *testing.T) (*Store, context.Context) {
 		}
 	}
 
-	mk(work, "w1", "Standup", "brandon", 10, "work")
-	mk(fam, "f1", "Soccer", "brandon", 11, "kids", "sports")
-	mk(fam, "f2", "Dinner", "kim", 12)
-	mk(fam, "f3", "Old thing", "brandon", 1) // before a typical window
+	mk(work, "w1", "Standup", "alex", 10, "work")
+	mk(fam, "f1", "Soccer", "alex", 11, "kids", "sports")
+	mk(fam, "f2", "Dinner", "sam", 12)
+	mk(fam, "f3", "Old thing", "alex", 1) // before a typical window
 
 	return s, ctx
 }
@@ -86,7 +86,7 @@ func TestOccurrenceTagsPersistAndCascade(t *testing.T) {
 			return err
 		}
 		return s.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{
-			EventID: id, Owner: "brandon", Summary: "Soccer",
+			EventID: id, Owner: "alex", Summary: "Soccer",
 			Start: time.Date(2026, 9, 11, 12, 0, 0, 0, time.UTC),
 			End:   time.Date(2026, 9, 11, 13, 0, 0, 0, time.UTC),
 		}})
@@ -123,10 +123,10 @@ func TestOccurrencesFilters(t *testing.T) {
 	}
 
 	q := window
-	q.Owner = "brandon"
+	q.Owner = "alex"
 	mine, _ := s.Occurrences(ctx, q)
 	if len(mine) != 2 {
-		t.Errorf("owner=brandon = %v, want Standup + Soccer", summaries(mine))
+		t.Errorf("owner=alex = %v, want Standup + Soccer", summaries(mine))
 	}
 
 	q = window
@@ -137,10 +137,10 @@ func TestOccurrencesFilters(t *testing.T) {
 	}
 
 	q = window
-	q.Owner, q.Tag = "kim", "kids"
+	q.Owner, q.Tag = "sam", "kids"
 	none, _ := s.Occurrences(ctx, q)
 	if len(none) != 0 {
-		t.Errorf("kim + kids = %v, want none", summaries(none))
+		t.Errorf("sam + kids = %v, want none", summaries(none))
 	}
 }
 
@@ -199,7 +199,7 @@ func TestOccurrencesAllDayDateBounds(t *testing.T) {
 				return err
 			}
 			return s.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{
-				EventID: id, Owner: "brandon", Summary: remoteID,
+				EventID: id, Owner: "alex", Summary: remoteID,
 				AllDay: true, Start: start, End: end,
 			}})
 		})

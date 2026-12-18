@@ -17,9 +17,9 @@ collections, ICS feeds, and a live web view. LAN only, single host.
 - Near real-time ingest via provider delta APIs, not published ICS URLs.
 - Normalize everything into one internal model with a known owner per event.
 - Filterable output: per-person collections, tag-based views, named feeds.
-- Serve to the clients the household already uses: KOrganizer, DAVx5, iOS
-  Calendar, plus a browser view for a wall tablet.
-- Run as one systemd unit on `tranquility` with a single SQLite file.
+- Serve to ordinary calendar clients (KOrganizer, DAVx5, iOS Calendar), plus a
+  browser view that suits an always-on shared screen.
+- Run as one systemd unit on one Linux host with a single SQLite file.
 
 ### Non-goals
 
@@ -93,7 +93,7 @@ web view rather than failing silently.
 
 | Channel            | Latency        | Use                          |
 |--------------------|----------------|------------------------------|
-| Web view over SSE  | about 1s       | Wall tablet, planning screen  |
+| Web view over SSE  | about 1s       | Shared or planning screen     |
 | CalDAV             | minutes        | DAVx5, KOrganizer, iOS        |
 | ICS subscription   | hours          | Convenience only              |
 
@@ -180,7 +180,7 @@ For anyone subscribed to a single merged collection, mark ownership two ways:
 
 - `CATEGORIES` set to owner plus tags. KOrganizer and Outlook can color by
   category. Apple Calendar ignores it.
-- Optional `SUMMARY` prefix, `[BH] Dentist`. Universal, works everywhere.
+- Optional `SUMMARY` prefix, `[alex] Dentist`. Universal, works everywhere.
 - `X-HOUSEHOLD-OWNER` as well. Most clients drop it, it costs nothing.
 
 ---
@@ -309,7 +309,7 @@ slow in practice.
 conflict detection, filter chips, SSE live update.
 
 **M7. Hardening.** Backoff tuning, degraded-calendar surfacing, nightly window
-slide, SQLite backup to the Pi, basic metrics.
+slide, SQLite backup to a second host, basic metrics.
 
 M0 through M2 is the useful core. M5 is where it stops being a demo.
 
@@ -319,7 +319,7 @@ M0 through M2 is the useful core. M5 is where it stops being a demo.
 
 - **Redaction policy per calendar.** Decided: per calendar, at ingest. An
   account's `redact_calendars` lists calendars reduced to busy blocks at
-  normalize time, so the detail never lands on `tranquility`, which is a much
+  normalize time, so the detail never lands on the server, which is a much
   easier conversation with the household than "stored but filtered." Turning
   it on scrubs what is already stored. The rule action `redact` stays as a
   display-only filter.

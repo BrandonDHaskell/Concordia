@@ -14,7 +14,7 @@ import (
 func calendarFixture(t *testing.T, ctx context.Context, s *Store) model.Calendar {
 	t.Helper()
 	acct, err := s.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGoogle,
+		Person: "alex", Provider: model.ProviderGoogle,
 		DisplayName: "Gmail", CredentialRef: "gmail", Enabled: true,
 	})
 	if err != nil {
@@ -190,7 +190,7 @@ func TestTombstoneEvent(t *testing.T) {
 			return err
 		}
 		return s.ReplaceOccurrences(ctx, tx, eventID, []model.Occurrence{{
-			EventID: eventID, Owner: "brandon",
+			EventID: eventID, Owner: "alex",
 			Start: time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC),
 			End:   time.Date(2026, 9, 10, 13, 0, 0, 0, time.UTC),
 		}})
@@ -253,7 +253,7 @@ func TestReplaceOccurrences(t *testing.T) {
 
 	mk := func(day int) model.Occurrence {
 		return model.Occurrence{
-			EventID: eventID, AllDay: true, Owner: "brandon", Summary: "Bin day",
+			EventID: eventID, AllDay: true, Owner: "alex", Summary: "Bin day",
 			Start: time.Date(2026, 9, day, 0, 0, 0, 0, time.UTC),
 			End:   time.Date(2026, 9, day+1, 0, 0, 0, 0, time.UTC),
 		}

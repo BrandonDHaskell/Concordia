@@ -34,7 +34,7 @@ func TestUpsertAccountInsertThenUpdate(t *testing.T) {
 	s, ctx := migratedStore(t)
 
 	a, err := s.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGoogle,
+		Person: "alex", Provider: model.ProviderGoogle,
 		DisplayName: "Gmail", CredentialRef: "gmail", Enabled: true,
 	})
 	if err != nil {
@@ -45,7 +45,7 @@ func TestUpsertAccountInsertThenUpdate(t *testing.T) {
 	}
 
 	updated, err := s.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGoogle,
+		Person: "alex", Provider: model.ProviderGoogle,
 		DisplayName: "Personal Gmail", CredentialRef: "gmail", Enabled: false,
 	})
 	if err != nil {
@@ -229,7 +229,7 @@ func TestSetCalendarRedact(t *testing.T) {
 			if rid == "live" {
 				liveID = int(id)
 				if err := s.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{
-					EventID: id, Owner: "brandon", Summary: "Performance review",
+					EventID: id, Owner: "alex", Summary: "Performance review",
 					Start: start, End: start.Add(time.Hour),
 				}}); err != nil {
 					return err

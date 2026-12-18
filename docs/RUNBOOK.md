@@ -2,24 +2,25 @@
 
 ## Install and upgrade
 
-Concordia runs on `tranquility` as the `concordiad` systemd service, under a
-system user `concordia`. Its state (database, OAuth tokens, backups) lives in
+Concordia runs on one Linux host with systemd, as the `concordiad` service,
+under a system user `concordia`. In the commands here, `<server>` stands for
+that host's name or address. Its state (database, OAuth tokens, backups) lives in
 `/var/lib/concordia`, and its config and encrypted client secret in
 `/etc/concordia`.
 
 ### Build
 
 Build on a workstation. The binary is pure Go (no cgo), so it cross-compiles
-for any target. Match `GOARCH` to the host: `ssh tranquility uname -m` prints
+for any target. Match `GOARCH` to the host: `ssh <server> uname -m` prints
 `x86_64` for `amd64` or `aarch64` for `arm64`.
 
 ```
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o bin/concordiad ./cmd/concordiad
 scp bin/concordiad deploy/concordiad.service deploy/concordia-backup.service \
-    deploy/concordia-backup.timer deploy/config.example.toml tranquility:
+    deploy/concordia-backup.timer deploy/config.example.toml <server>:
 ```
 
-The commands below run on `tranquility`, from the directory the files were
+The commands below run on the server, from the directory the files were
 copied to.
 
 ### First install
@@ -46,7 +47,7 @@ copied to.
    ```
 
    - `listen`: `127.0.0.1` is reachable only from the host itself. For phones
-     and the wall tablet, use `0.0.0.0:8080` or the host's LAN address. There
+     and other devices, use `0.0.0.0:8080` or the host's LAN address. There
      is no authentication (see the README's Access section), so never forward
      this port from the internet.
    - `database`: `/var/lib/concordia/concordia.db`.
@@ -96,11 +97,11 @@ copied to.
    ```
 
    It prints an authorization URL whose redirect points at
-   `127.0.0.1:<port>` on `tranquility`. To finish in a workstation's browser,
+   `127.0.0.1:<port>` on the server. To finish in a workstation's browser,
    forward that port from a second terminal, then open the URL locally:
 
    ```
-   ssh -N -L <port>:127.0.0.1:<port> tranquility
+   ssh -N -L <port>:127.0.0.1:<port> <server>
    ```
 
    The flow times out after five minutes. On success it lists the account's
@@ -198,7 +199,7 @@ sudo systemctl enable --now concordia-backup.timer
 ```
 
 The timer runs at about 03:00 (with up to 15 minutes of random delay), and
-catches up at the next boot if `tranquility` was off. Snapshots go to
+catches up at the next boot if the server was off. Snapshots go to
 `/var/lib/concordia/backups`, keeping the newest seven. Change `-keep` in the
 service to keep more.
 
@@ -265,9 +266,9 @@ view until each account is re-authorized with `concordiad auth`.
 
 ### Off-host copies
 
-Not automated yet. Snapshots stay on `tranquility` until a transfer to the Pi is
-set up. Until then, copy one off by hand when it matters, for example before an
-upgrade or a disk change.
+Not automated. Snapshots stay on the server, so they do not survive losing its
+disk. Copy them to another machine with whatever backup tool you use, or by
+hand when it matters, for example before an upgrade or a disk change.
 
 ## Metrics
 

@@ -4,7 +4,7 @@ Description=Daily Concordia database snapshot
 [Timer]
 OnCalendar=*-*-* 03:00:00
 RandomizedDelaySec=15m
-# Run at the next boot if tranquility was off at 03:00.
+# Run at the next boot if the server was off at 03:00.
 Persistent=true
 
 [Install]

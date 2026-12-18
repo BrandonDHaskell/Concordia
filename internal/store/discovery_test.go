@@ -112,7 +112,7 @@ func TestOccurrencesHideDisabledCalendarsAndAccounts(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return s.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{EventID: id, Owner: "brandon", Summary: "Visible", Start: start, End: start.Add(time.Hour)}})
+		return s.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{EventID: id, Owner: "alex", Summary: "Visible", Start: start, End: start.Add(time.Hour)}})
 	})
 
 	count := func() int {

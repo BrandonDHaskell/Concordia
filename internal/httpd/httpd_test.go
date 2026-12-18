@@ -38,7 +38,7 @@ func seed(t *testing.T, st *store.Store) {
 	t.Helper()
 	ctx := context.Background()
 	acct, _ := st.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGoogle,
+		Person: "alex", Provider: model.ProviderGoogle,
 		DisplayName: "G", CredentialRef: "g", Enabled: true,
 	})
 	cal, _ := st.UpsertCalendar(ctx, model.Calendar{AccountID: acct.ID, RemoteID: "c", DisplayName: "Work", Enabled: true})
@@ -62,8 +62,8 @@ func seed(t *testing.T, st *store.Store) {
 			t.Fatal(err)
 		}
 	}
-	mk("s1", "Standup", "brandon", 2, "work")
-	mk("s2", "Soccer", "kim", 3, "kids")
+	mk("s1", "Standup", "alex", 2, "work")
+	mk("s2", "Soccer", "sam", 3, "kids")
 }
 
 func newServer(t *testing.T, st *store.Store) *Server {
@@ -74,7 +74,7 @@ func newServer(t *testing.T, st *store.Store) *Server {
 		Store: st,
 		Feeds: []Feed{
 			{Slug: "all", Name: "Household"},
-			{Slug: "p-brandon", Name: "brandon", Owner: "brandon"},
+			{Slug: "p-alex", Name: "alex", Owner: "alex"},
 			{Slug: "v-no-work", Name: "no-work", Predicate: noWork},
 		},
 		WindowBack: 30 * 24 * time.Hour,
@@ -138,9 +138,9 @@ func TestFeedPersonAndView(t *testing.T) {
 	seed(t, st)
 	s := newServer(t, st)
 
-	person := do(t, s, http.MethodGet, "/feeds/p-brandon.ics", nil).Body.String()
+	person := do(t, s, http.MethodGet, "/feeds/p-alex.ics", nil).Body.String()
 	if !strings.Contains(person, "Standup") || strings.Contains(person, "Soccer") {
-		t.Errorf("brandon feed wrong:\n%s", person)
+		t.Errorf("alex feed wrong:\n%s", person)
 	}
 
 	view := do(t, s, http.MethodGet, "/feeds/v-no-work.ics", nil).Body.String()

@@ -21,20 +21,20 @@ func fixedNow() time.Time { return time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC) }
 func sampleOccurrences() []Occurrence {
 	return []Occurrence{
 		{
-			UID: "ev1-1757520000", Owner: "brandon", CalendarName: "Work",
+			UID: "ev1-1757520000", Owner: "alex", CalendarName: "Work",
 			Summary: "Standup", Location: "Room 2", Status: model.StatusConfirmed,
 			Tags:  []string{"work"},
 			Start: time.Date(2026, 9, 10, 16, 0, 0, 0, time.UTC),
 			End:   time.Date(2026, 9, 10, 16, 30, 0, 0, time.UTC),
 		},
 		{
-			UID: "trip-1757808000", Owner: "brandon", CalendarName: "Family",
+			UID: "trip-1757808000", Owner: "alex", CalendarName: "Family",
 			Summary: "Trip", Status: model.StatusConfirmed, AllDay: true,
 			Start: time.Date(2026, 9, 14, 0, 0, 0, 0, time.UTC),
 			End:   time.Date(2026, 9, 18, 0, 0, 0, 0, time.UTC),
 		},
 		{
-			UID: "ev3-1757620800", Owner: "kim", CalendarName: "Family",
+			UID: "ev3-1757620800", Owner: "sam", CalendarName: "Family",
 			Summary: "Soccer", Status: model.StatusTentative,
 			Tags:  []string{"kids", "sports"},
 			Start: time.Date(2026, 9, 11, 21, 0, 0, 0, time.UTC),
@@ -95,9 +95,9 @@ func TestAllDayIsDateValued(t *testing.T) {
 func TestOwnershipMarking(t *testing.T) {
 	out := render(t, sampleOccurrences()[2:3], Options{SummaryPrefix: true})
 	for _, want := range []string{
-		"SUMMARY:[kim] Soccer",
-		"X-HOUSEHOLD-OWNER:kim",
-		"CATEGORIES:kim,kids,sports",
+		"SUMMARY:[sam] Soccer",
+		"X-HOUSEHOLD-OWNER:sam",
+		"CATEGORIES:sam,kids,sports",
 		"STATUS:TENTATIVE",
 	} {
 		if !strings.Contains(out, want) {
@@ -108,7 +108,7 @@ func TestOwnershipMarking(t *testing.T) {
 
 func TestNoPrefixByDefault(t *testing.T) {
 	out := render(t, sampleOccurrences()[2:3], Options{})
-	if !strings.Contains(out, "SUMMARY:Soccer") || strings.Contains(out, "[kim]") {
+	if !strings.Contains(out, "SUMMARY:Soccer") || strings.Contains(out, "[sam]") {
 		t.Errorf("prefix applied without the option:\n%s", out)
 	}
 }

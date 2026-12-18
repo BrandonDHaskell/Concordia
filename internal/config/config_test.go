@@ -9,18 +9,18 @@ import (
 
 const validConfig = `
 [server]
-listen      = "10.0.0.65:8080"
+listen      = "192.0.2.10:8080"
 database    = "/var/lib/concordia/concordia.db"
 window_back = "60d"
 window_fwd  = "400d"
 
 [[account]]
-person   = "kim"
+person   = "sam"
 provider = "google"
-name     = "Kim Gmail"
+name     = "Sam Gmail"
 
 [[account]]
-person   = "brandon"
+person   = "alex"
 provider = "google"
 name     = "Gmail"
 
@@ -53,7 +53,7 @@ func TestLoadValid(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	if cfg.Server.Listen != "10.0.0.65:8080" {
+	if cfg.Server.Listen != "192.0.2.10:8080" {
 		t.Errorf("Listen = %q", cfg.Server.Listen)
 	}
 	if got := cfg.Server.WindowBack.Duration(); got != 60*24*time.Hour {
@@ -284,7 +284,7 @@ predicate = "tag:kids and"`,
 			name: "empty redact_calendars entry",
 			body: serverOK + `
 [[account]]
-person           = "brandon"
+person           = "alex"
 provider         = "google"
 name             = "Gmail"
 redact_calendars = ["Work", " "]`,
@@ -314,7 +314,7 @@ client_id = "app-guid"
 tenant    = "organizations"
 
 [[account]]
-person   = "brandon"
+person   = "alex"
 provider = "graph"
 name     = "Work Outlook"`
 
@@ -333,7 +333,7 @@ name     = "Work Outlook"`
 func TestRedactCalendars(t *testing.T) {
 	body := serverOK + `
 [[account]]
-person           = "brandon"
+person           = "alex"
 provider         = "google"
 name             = "Gmail"
 redact_calendars = ["Work", "abc123@group.calendar.google.com"]`
@@ -445,7 +445,7 @@ func TestAccountRef(t *testing.T) {
 	}{
 		{name: "explicit ref wins", a: Account{Name: "Work Gmail", CredentialRef: "work"}, want: "work"},
 		{name: "slug of name", a: Account{Name: "Work Gmail"}, want: "work-gmail"},
-		{name: "slug collapses punctuation", a: Account{Name: "brandon@example.com"}, want: "brandon-example-com"},
+		{name: "slug collapses punctuation", a: Account{Name: "alex@example.com"}, want: "alex-example-com"},
 		{name: "slug trims edges", a: Account{Name: "  iCloud!  "}, want: "icloud"},
 	}
 	for _, tt := range tests {

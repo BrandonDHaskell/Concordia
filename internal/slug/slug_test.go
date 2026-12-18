@@ -5,7 +5,7 @@ import "testing"
 func TestMake(t *testing.T) {
 	tests := []struct{ in, want string }{
 		{"Work Gmail", "work-gmail"},
-		{"brandon@example.com", "brandon-example-com"},
+		{"alex@example.com", "alex-example-com"},
 		{"  iCloud!  ", "icloud"},
 		{"Mary Ann", "mary-ann"},
 		{"mary-ann", "mary-ann"},

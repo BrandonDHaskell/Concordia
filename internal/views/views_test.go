@@ -3,29 +3,29 @@ package views
 import "testing"
 
 func TestParseAndMatch(t *testing.T) {
-	brandon := Subject{Owner: "brandon", Tags: []string{"kids", "work"}}
-	kim := Subject{Owner: "kim", Tags: []string{"kids"}}
-	nobody := Subject{Owner: "sam", Tags: nil}
+	alex := Subject{Owner: "alex", Tags: []string{"kids", "work"}}
+	sam := Subject{Owner: "sam", Tags: []string{"kids"}}
+	nobody := Subject{Owner: "pat", Tags: nil}
 
 	tests := []struct {
 		pred    string
 		subject Subject
 		want    bool
 	}{
-		{"tag:kids", brandon, true},
+		{"tag:kids", alex, true},
 		{"tag:kids", nobody, false},
-		{"owner:brandon", brandon, true},
-		{"owner:brandon", kim, false},
-		{"not tag:work", kim, true},
-		{"not tag:work", brandon, false},
-		{"tag:kids and not tag:work", kim, true},
-		{"tag:kids and not tag:work", brandon, false},
-		{"owner:brandon or owner:kim", kim, true},
-		{"owner:brandon or owner:kim", nobody, false},
-		{"(owner:brandon or owner:kim) and tag:kids", brandon, true},
-		{"(owner:brandon or owner:kim) and tag:kids", nobody, false},
-		{"NOT tag:work", kim, true}, // keywords are case-insensitive
-		{"tag:kids AND owner:kim", kim, true},
+		{"owner:alex", alex, true},
+		{"owner:alex", sam, false},
+		{"not tag:work", sam, true},
+		{"not tag:work", alex, false},
+		{"tag:kids and not tag:work", sam, true},
+		{"tag:kids and not tag:work", alex, false},
+		{"owner:alex or owner:sam", sam, true},
+		{"owner:alex or owner:sam", nobody, false},
+		{"(owner:alex or owner:sam) and tag:kids", alex, true},
+		{"(owner:alex or owner:sam) and tag:kids", nobody, false},
+		{"NOT tag:work", sam, true}, // keywords are case-insensitive
+		{"tag:kids AND owner:sam", sam, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.pred, func(t *testing.T) {

@@ -60,7 +60,7 @@ func newFakeProvider(t *testing.T, handler http.HandlerFunc) *Provider {
 	)
 }
 
-var testCal = model.Calendar{RemoteID: "brandon@example.com", DisplayName: "Primary"}
+var testCal = model.Calendar{RemoteID: "alex@example.com", DisplayName: "Primary"}
 
 func TestSyncFullPaginates(t *testing.T) {
 	p := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request) {
@@ -222,7 +222,7 @@ func TestCalendars(t *testing.T) {
 	if len(cals) != 2 {
 		t.Fatalf("got %d calendars, want 2", len(cals))
 	}
-	if cals[0].RemoteID != "brandon@example.com" || !cals[0].Enabled {
+	if cals[0].RemoteID != "alex@example.com" || !cals[0].Enabled {
 		t.Errorf("cal[0] = %+v", cals[0])
 	}
 	if cals[1].DisplayName != "Household" {

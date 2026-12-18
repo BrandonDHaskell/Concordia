@@ -19,11 +19,11 @@ func webServer(t *testing.T) *Server {
 
 	ctx := t.Context()
 	acct, _ := st.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGoogle,
+		Person: "alex", Provider: model.ProviderGoogle,
 		DisplayName: "G", CredentialRef: "g", Enabled: true,
 	})
 	other, _ := st.UpsertAccount(ctx, model.Account{
-		Person: "kim", Provider: model.ProviderGoogle,
+		Person: "sam", Provider: model.ProviderGoogle,
 		DisplayName: "K", CredentialRef: "k", Enabled: true,
 	})
 	work, _ := st.UpsertCalendar(ctx, model.Calendar{AccountID: acct.ID, RemoteID: "w", DisplayName: "Work", Enabled: true})
@@ -55,11 +55,11 @@ func webServer(t *testing.T) *Server {
 		}
 	}
 
-	mk(work, "e1", "Standup", "brandon", model.StatusConfirmed, 1, 9, false, "work")
-	mk(fam, "e2", "Soccer", "kim", model.StatusTentative, 1, 17, false, "kids")
-	mk(fam, "e3", "Trip", "brandon", model.StatusConfirmed, 3, 0, true)
+	mk(work, "e1", "Standup", "alex", model.StatusConfirmed, 1, 9, false, "work")
+	mk(fam, "e2", "Soccer", "sam", model.StatusTentative, 1, 17, false, "kids")
+	mk(fam, "e3", "Trip", "alex", model.StatusConfirmed, 3, 0, true)
 	// e4 overlaps e1 (both day+1 at 09:xx).
-	mk(fam, "e4", "Dentist", "kim", model.StatusConfirmed, 1, 9, false)
+	mk(fam, "e4", "Dentist", "sam", model.StatusConfirmed, 1, 9, false)
 
 	noWork, _ := views.Parse("not tag:work")
 	return New(Config{
@@ -67,8 +67,8 @@ func webServer(t *testing.T) *Server {
 		Store: st,
 		Feeds: []Feed{
 			{Slug: "all", Name: "Household"},
-			{Slug: "p-brandon", Name: "brandon", Owner: "brandon"},
-			{Slug: "p-kim", Name: "kim", Owner: "kim"},
+			{Slug: "p-alex", Name: "alex", Owner: "alex"},
+			{Slug: "p-sam", Name: "sam", Owner: "sam"},
 			{Slug: "v-no-work", Name: "no-work", Predicate: noWork},
 		},
 		DisplayTZ: time.UTC,
@@ -115,11 +115,11 @@ func TestViewFragmentIsNotFullPage(t *testing.T) {
 
 func TestFilterByOwner(t *testing.T) {
 	s := webServer(t)
-	body := do(t, s, http.MethodGet, "/view?owner=kim", nil).Body.String()
+	body := do(t, s, http.MethodGet, "/view?owner=sam", nil).Body.String()
 	if strings.Contains(body, "Standup") || !strings.Contains(body, "Soccer") {
-		t.Errorf("owner=kim filter wrong:\n%s", body)
+		t.Errorf("owner=sam filter wrong:\n%s", body)
 	}
-	// The kim chip is active.
+	// The sam chip is active.
 	if !strings.Contains(body, `class="chip active owner-`) {
 		t.Errorf("active owner chip not marked:\n%s", body)
 	}

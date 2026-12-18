@@ -30,7 +30,7 @@ func TestBuildServerServesFeedsAndDAV(t *testing.T) {
 	}
 
 	acct, _ := st.UpsertAccount(ctx, model.Account{
-		Person: "brandon", Provider: model.ProviderGoogle,
+		Person: "alex", Provider: model.ProviderGoogle,
 		DisplayName: "G", CredentialRef: "g", Enabled: true,
 	})
 	cal, _ := st.UpsertCalendar(ctx, model.Calendar{AccountID: acct.ID, RemoteID: "c", DisplayName: "Work", Enabled: true})
@@ -44,7 +44,7 @@ func TestBuildServerServesFeedsAndDAV(t *testing.T) {
 			return e
 		}
 		return st.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{
-			EventID: id, Owner: "brandon", Summary: "Standup", Tags: []string{"work"},
+			EventID: id, Owner: "alex", Summary: "Standup", Tags: []string{"work"},
 			Start: start, End: start.Add(time.Hour),
 		}})
 	})
@@ -59,7 +59,7 @@ func TestBuildServerServesFeedsAndDAV(t *testing.T) {
 			WindowFwd:  config.Duration(400 * 24 * time.Hour),
 		},
 		Serve:    config.Serve{SummaryPrefix: true},
-		Accounts: []config.Account{{Person: "brandon", Provider: "google", Name: "Gmail"}},
+		Accounts: []config.Account{{Person: "alex", Provider: "google", Name: "Gmail"}},
 		Views:    []config.View{{Name: "no-work", Predicate: "not tag:work"}},
 	}
 
@@ -75,13 +75,13 @@ func TestBuildServerServesFeedsAndDAV(t *testing.T) {
 	if !strings.Contains(page, "<!doctype html>") || !strings.Contains(page, "Standup") {
 		t.Errorf("web view:\n%s", page)
 	}
-	if !strings.Contains(page, `href="/?owner=brandon"`) {
-		t.Errorf("web view missing the brandon owner chip:\n%s", page)
+	if !strings.Contains(page, `href="/?owner=alex"`) {
+		t.Errorf("web view missing the alex owner chip:\n%s", page)
 	}
 
 	// ICS feed, with the [serve] summary prefix applied.
-	body := get(t, ts, "/feeds/p-brandon.ics")
-	if !strings.Contains(body, "SUMMARY:[brandon] Standup") {
+	body := get(t, ts, "/feeds/p-alex.ics")
+	if !strings.Contains(body, "SUMMARY:[alex] Standup") {
 		t.Errorf("person feed:\n%s", body)
 	}
 
@@ -103,7 +103,7 @@ func TestBuildServerServesFeedsAndDAV(t *testing.T) {
 	for _, cal := range cals {
 		paths[cal.Path] = true
 	}
-	if !paths["/dav/principal/cal/p-brandon/"] || !paths["/dav/principal/cal/v-no-work/"] {
+	if !paths["/dav/principal/cal/p-alex/"] || !paths["/dav/principal/cal/v-no-work/"] {
 		t.Errorf("collections = %v", paths)
 	}
 }

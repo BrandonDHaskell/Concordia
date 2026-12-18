@@ -39,7 +39,7 @@ type View struct {
 
 // collection is one served CalDAV collection.
 type collection struct {
-	slug      string // URL path segment, e.g. "p-brandon" or "v-no-work"
+	slug      string // URL path segment, e.g. "p-alex" or "v-no-work"
 	name      string // human-readable, for DAV:displayname
 	owner     string // set for a person collection
 	predicate views.Predicate

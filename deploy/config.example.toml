@@ -1,4 +1,4 @@
-# On tranquility, override listen and database in /etc/concordia/config.toml.
+# On a server, override listen and database in /etc/concordia/config.toml.
 # The systemd unit runs with StateDirectory=concordia, so the deployed path is
 # database = "/var/lib/concordia/concordia.db". This example points at the
 # working directory so `make run` works from a checkout.
@@ -12,9 +12,9 @@ window_fwd  = "400d"
 # Prefix every event summary with "[owner] " in CalDAV collections and ICS
 # feeds. Helpful for clients that show one merged calendar, noisy otherwise.
 summary_prefix = false
-# IANA zone the web view renders times in (the wall tablet's local zone).
-# Empty uses the host's zone.
-timezone = "America/Los_Angeles"
+# IANA zone the web view renders times in (where the people viewing it are).
+# Use an IANA name such as "Europe/Berlin". Empty uses the host's zone.
+timezone = "UTC"
 
 [sync]
 # The daemon polls each calendar on its own timer. Omit this whole block to
@@ -31,10 +31,10 @@ full_resync    = "24h"   # re-fetch each calendar's whole window (slides it forw
 # iCloud is not implemented yet, and an icloud account fails at startup. Once
 # it is, an account will look like this:
 # [[account]]
-# person   = "brandon"
+# person   = "alex"
 # provider = "icloud"
 # name     = "iCloud"
-# username = "brandon@example.com"
+# username = "alex@example.com"
 
 [google]
 # Dev fallback for the downloaded OAuth client secret. In production this comes
@@ -48,14 +48,14 @@ client_id = "00000000-0000-0000-0000-000000000000"
 tenant    = "common"   # or "organizations", "consumers", or a tenant GUID
 
 [[account]]
-person   = "brandon"
+person   = "alex"
 provider = "google"
 name     = "Gmail"
 # credential_ref defaults to a slug of name ("gmail"); the OAuth token is stored
 # at <state-dir>/tokens/gmail.json. Run: concordiad auth google --account Gmail
 
 [[account]]
-person   = "brandon"
+person   = "alex"
 provider = "graph"
 name     = "Work Outlook"
 # Run: concordiad auth graph --account "Work Outlook"
