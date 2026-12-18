@@ -88,18 +88,16 @@ func TestEventsEndpointStreamsChanges(t *testing.T) {
 	}
 }
 
-func TestWatchBroadcastsOnExternalWrite(t *testing.T) {
+// TestWatchBroadcastsOnlyOnChange drives the watcher from a second store
+// handle, as a sync-once run would: a write that only records sync state stays
+// quiet, and a transaction that bumps change_seq is broadcast.
+func TestWatchBroadcastsOnlyOnChange(t *testing.T) {
 	s := webServer(t)
 	s.cfg.WatchInterval = 20 * time.Millisecond
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go s.watch(ctx)
 
-	ch := s.hub.subscribe()
-	defer s.hub.unsubscribe(ch)
-
-	// A separate handle to the same file writes, as sync-once would.
 	w, err := store.Open(ctx, s.cfg.Store.Path())
 	if err != nil {
 		t.Fatal(err)
@@ -110,19 +108,39 @@ func TestWatchBroadcastsOnExternalWrite(t *testing.T) {
 		DisplayName: "Z", CredentialRef: "z", Enabled: true,
 	})
 	cal, _ := w.UpsertCalendar(ctx, model.Calendar{AccountID: acct.ID, RemoteID: "z", DisplayName: "Z", Enabled: true})
-	_ = w.WithTx(ctx, func(tx *sql.Tx) error {
-		_, e := w.UpsertEvent(ctx, tx, model.Event{
+
+	go s.watch(ctx)
+	ch := s.hub.subscribe()
+	defer s.hub.unsubscribe(ch)
+	time.Sleep(50 * time.Millisecond) // let watch take its baseline
+
+	// An empty delta: the token and sync time change, nothing else.
+	if err := w.WithTx(ctx, func(tx *sql.Tx) error {
+		return w.SetSyncToken(ctx, tx, cal.ID, "tok", time.Now())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case msg := <-ch:
+		t.Fatalf("broadcast %q after a sync that changed nothing", msg)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	if err := w.WithTx(ctx, func(tx *sql.Tx) error {
+		if _, err := w.UpsertEvent(ctx, tx, model.Event{
 			CalendarID: cal.ID, RemoteID: "z", UID: "z", Status: model.StatusConfirmed,
 			Start: time.Now(), End: time.Now().Add(time.Hour),
-		})
-		return e
-	})
-
+		}); err != nil {
+			return err
+		}
+		return w.BumpChangeSeq(ctx, tx)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case <-ch:
-		// watch saw the external change and broadcast
 	case <-time.After(2 * time.Second):
-		t.Fatal("watch did not broadcast after an external write")
+		t.Fatal("watch did not broadcast after a change")
 	}
 }
 
