@@ -313,3 +313,72 @@ func TestCalendarFullSyncSlidesWindow(t *testing.T) {
 		t.Errorf("token = %q, want SYNC3 stored with the full sync", cals[0].SyncToken)
 	}
 }
+
+const badRRULE = `{
+	"id": "bad1", "iCalUID": "bad1@g", "status": "confirmed", "summary": "Broken series",
+	"start": {"dateTime": "2026-09-07T09:00:00-07:00", "timeZone": "America/Los_Angeles"},
+	"end":   {"dateTime": "2026-09-07T09:30:00-07:00", "timeZone": "America/Los_Angeles"},
+	"recurrence": ["RRULE:FREQ=SOMETIMES"]
+}`
+
+// One malformed event must not wedge the calendar: the rest is stored and
+// expanded, and the token advances so the provider stops resending it.
+func TestCalendarSkipsBadEvents(t *testing.T) {
+	tests := []struct {
+		name string
+		bad  provider.RawEvent
+	}{
+		{"fails to normalize", changed("x1", `{"id": "x1", "start": `)},
+		{"fails to expand", changed("bad1", badRRULE)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sy, ctx, cal := newSyncer(t)
+			p := &scriptedProvider{steps: []step{{
+				delta: provider.Delta{Changed: []provider.RawEvent{tt.bad, changed("d1", oneShot)}},
+				token: "SYNC1",
+			}}}
+
+			res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon")
+			if err != nil {
+				t.Fatalf("Calendar: %v", err)
+			}
+			if res.Skipped != 1 || res.Occurrences != 1 {
+				t.Errorf("res = %+v, want 1 skipped and 1 occurrence", res)
+			}
+			got, _ := sy.Store.CalendarByID(ctx, cal.ID)
+			if got.SyncToken != "SYNC1" {
+				t.Errorf("sync token = %q, want SYNC1", got.SyncToken)
+			}
+		})
+	}
+}
+
+// An event the provider still returns but that no longer parses exists
+// upstream, so a full resync keeps its last good version instead of
+// tombstoning it.
+func TestCalendarFullResyncKeepsUnparseableEvent(t *testing.T) {
+	sy, ctx, cal := newSyncer(t)
+	p := &scriptedProvider{steps: []step{
+		{delta: provider.Delta{Changed: []provider.RawEvent{changed("d1", oneShot)}}, token: "SYNC1"},
+		{delta: provider.Delta{
+			Changed:    []provider.RawEvent{changed("d1", `{"id": "d1", "start": `)},
+			FullResync: true,
+		}, token: "SYNC2"},
+	}}
+
+	if _, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon"); err != nil {
+		t.Fatalf("first: %v", err)
+	}
+	cal.SyncToken = "SYNC1"
+	res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon")
+	if err != nil {
+		t.Fatalf("resync: %v", err)
+	}
+	if res.Deleted != 0 || res.Skipped != 1 {
+		t.Errorf("res = %+v, want 0 deleted and 1 skipped", res)
+	}
+	if n, _ := sy.Store.CountOccurrences(ctx, cal.ID); n != 1 {
+		t.Errorf("occurrences = %d, want d1's last good occurrence kept", n)
+	}
+}

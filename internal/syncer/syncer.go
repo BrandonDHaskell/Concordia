@@ -28,8 +28,12 @@ type Result struct {
 	Changed     int
 	Deleted     int
 	Occurrences int
-	FullResync  bool
-	NextToken   string
+	// Skipped counts events that could not be normalized plus series that
+	// could not be expanded. They are logged and left out so the rest of the
+	// calendar still syncs and the token still advances.
+	Skipped    int
+	FullResync bool
+	NextToken  string
 }
 
 // Syncer holds the pieces shared across calendars.
@@ -46,6 +50,14 @@ type Syncer struct {
 // is stamped on every occurrence. On a provider error nothing is written and
 // the caller should record it with store.SetCalendarError.
 //
+// One malformed event does not fail the sync. If the token stayed put, the
+// provider would return the same event every time and the calendar would never
+// sync again. An event that fails to normalize keeps its last stored version.
+// A series that fails to expand loses its occurrences, since occurrences
+// follow from the stored events (invariant 6). Both are counted in
+// Result.Skipped and logged. Either can recover when the event next changes
+// upstream, or at the next full sync if the fault was in Concordia.
+//
 // A sync that starts from an empty cal.SyncToken is a full sync: the provider
 // returns everything in the current window, so it is reconciled like a 410
 // resync (stored events absent from it are tombstoned) and every series is
@@ -60,10 +72,13 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 
 	normalized := make([]model.Event, 0, len(delta.Changed))
 	touched := make(map[string]struct{})
+	unparsed := make(map[string]struct{})
 	for _, rawEv := range delta.Changed {
 		ev, err := norm(providerKind, rawEv, cal)
 		if err != nil {
-			return Result{}, fmt.Errorf("syncer: normalize %s: %w", rawEv.RemoteID, err)
+			log.Warn("skipping event that failed to normalize", "remote_id", rawEv.RemoteID, "err", err)
+			unparsed[rawEv.RemoteID] = struct{}{}
+			continue
 		}
 		ev.CalendarID = cal.ID
 		normalized = append(normalized, ev)
@@ -71,8 +86,9 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 	}
 
 	res := Result{
-		Changed:    len(delta.Changed),
+		Changed:    len(normalized),
 		Deleted:    len(delta.Deleted),
+		Skipped:    len(unparsed),
 		FullResync: delta.FullResync || cal.SyncToken == "",
 		NextToken:  next,
 	}
@@ -95,18 +111,19 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 		}
 
 		if res.FullResync {
-			extra, err := s.reconcile(ctx, tx, cal.ID, normalized, touched)
+			extra, err := s.reconcile(ctx, tx, cal.ID, normalized, unparsed, touched)
 			if err != nil {
 				return err
 			}
 			res.Deleted += extra
 		}
 
-		occCount, err := s.reexpand(ctx, tx, cal, touched, owner)
+		occCount, skippedSeries, err := s.reexpand(ctx, tx, cal, touched, owner)
 		if err != nil {
 			return err
 		}
 		res.Occurrences = occCount
+		res.Skipped += skippedSeries
 
 		return s.Store.SetSyncToken(ctx, tx, cal.ID, next, time.Now())
 	})
@@ -116,19 +133,24 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 
 	log.Debug("calendar synced",
 		"changed", res.Changed, "deleted", res.Deleted,
-		"occurrences", res.Occurrences, "full", res.FullResync)
+		"occurrences", res.Occurrences, "skipped", res.Skipped, "full", res.FullResync)
 	return res, nil
 }
 
-// reconcile tombstones live events absent from a full-resync payload.
-func (s *Syncer) reconcile(ctx context.Context, tx *sql.Tx, calID int64, present []model.Event, touched map[string]struct{}) (int, error) {
+// reconcile tombstones live events absent from a full-resync payload. Events
+// the provider did return but that failed to normalize (unparsed) still exist
+// upstream, so they are kept.
+func (s *Syncer) reconcile(ctx context.Context, tx *sql.Tx, calID int64, present []model.Event, unparsed, touched map[string]struct{}) (int, error) {
 	live, err := s.Store.LiveEvents(ctx, tx, calID)
 	if err != nil {
 		return 0, err
 	}
-	keep := make(map[string]struct{}, len(present))
+	keep := make(map[string]struct{}, len(present)+len(unparsed))
 	for _, ev := range present {
 		keep[ev.RemoteID] = struct{}{}
+	}
+	for remoteID := range unparsed {
+		keep[remoteID] = struct{}{}
 	}
 
 	deleted := 0
@@ -150,9 +172,11 @@ func (s *Syncer) reconcile(ctx context.Context, tx *sql.Tx, calID int64, present
 
 // reexpand rebuilds occurrences for every touched series, then runs the rules
 // pass (source-label tags, rule tags, exclusions, redactions) before writing.
-func (s *Syncer) reexpand(ctx context.Context, tx *sql.Tx, cal model.Calendar, touched map[string]struct{}, owner string) (int, error) {
+// It returns the occurrences written and the number of series skipped because
+// they could not be expanded.
+func (s *Syncer) reexpand(ctx context.Context, tx *sql.Tx, cal model.Calendar, touched map[string]struct{}, owner string) (int, int, error) {
 	if len(touched) == 0 {
-		return 0, nil
+		return 0, 0, nil
 	}
 	uids := make([]string, 0, len(touched))
 	for uid := range touched {
@@ -161,16 +185,17 @@ func (s *Syncer) reexpand(ctx context.Context, tx *sql.Tx, cal model.Calendar, t
 
 	events, err := s.Store.EventsByUIDs(ctx, tx, cal.ID, uids)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	sourceTags := make(map[int64][]string, len(events))
 	for _, ev := range events {
 		sourceTags[ev.ID] = ev.SourceTags
 	}
 
-	occs, err := expand.Expand(events, s.Window, owner)
-	if err != nil {
-		return 0, fmt.Errorf("expand: %w", err)
+	occs, skipped := expand.Expand(events, s.Window, owner)
+	for _, se := range skipped {
+		s.log().Warn("skipping series that failed to expand",
+			"calendar_id", cal.RemoteID, "uid", se.UID, "err", se.Err)
 	}
 
 	byEvent := make(map[int64][]model.Occurrence, len(events))
@@ -186,11 +211,11 @@ func (s *Syncer) reexpand(ctx context.Context, tx *sql.Tx, cal model.Calendar, t
 	for _, ev := range events {
 		set := byEvent[ev.ID]
 		if err := s.Store.ReplaceOccurrences(ctx, tx, ev.ID, set); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		total += len(set)
 	}
-	return total, nil
+	return total, len(skipped), nil
 }
 
 // applyRules merges source-label tags with rule tags, applies a rule redaction,
