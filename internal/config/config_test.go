@@ -241,6 +241,15 @@ name      = "bad"
 predicate = "tag:kids and"`,
 		},
 		{
+			name: "empty redact_calendars entry",
+			body: serverOK + `
+[[account]]
+person           = "brandon"
+provider         = "google"
+name             = "Gmail"
+redact_calendars = ["Work", " "]`,
+		},
+		{
 			name: "view with unknown selector",
 			body: serverOK + `
 [[view]]
@@ -278,6 +287,35 @@ name     = "Work Outlook"`
 	}
 	if cfg.Accounts[0].Ref() != "work-outlook" {
 		t.Errorf("ref = %q", cfg.Accounts[0].Ref())
+	}
+}
+
+func TestRedactCalendars(t *testing.T) {
+	body := serverOK + `
+[[account]]
+person           = "brandon"
+provider         = "google"
+name             = "Gmail"
+redact_calendars = ["Work", "abc123@group.calendar.google.com"]`
+
+	cfg, err := Load(writeConfig(t, body))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	a := cfg.Accounts[0]
+	tests := []struct {
+		remoteID, name string
+		want           bool
+	}{
+		{"primary", "Work", true},                            // by display name
+		{"abc123@group.calendar.google.com", "Shared", true}, // by remote id
+		{"primary", "Family", false},
+		{"primary", "work", false}, // exact match only
+	}
+	for _, tt := range tests {
+		if got := a.RedactsCalendar(tt.remoteID, tt.name); got != tt.want {
+			t.Errorf("RedactsCalendar(%q, %q) = %v, want %v", tt.remoteID, tt.name, got, tt.want)
+		}
 	}
 }
 

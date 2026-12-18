@@ -88,6 +88,9 @@ func runDaemon(configPath string, migrateOnly bool, log *slog.Logger) error {
 	if migrateOnly {
 		return nil
 	}
+	if err := applyRedaction(ctx, cfg, st, log); err != nil {
+		return err
+	}
 
 	met := newDaemonMetrics(cfg.Server.Database, backupDir(cfg), time.Now())
 	srv, err := buildServer(cfg, st, log, met.reg.Handler())

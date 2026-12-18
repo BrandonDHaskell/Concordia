@@ -104,9 +104,15 @@ func runAuth(ctx context.Context, args []string, log *slog.Logger) error {
 	}
 	for _, c := range cals {
 		c.AccountID = row.ID
+		c.Redact = acct.RedactsCalendar(c.RemoteID, c.DisplayName)
 		if _, err := st.UpsertCalendar(ctx, c); err != nil {
 			return err
 		}
+	}
+	// UpsertCalendar leaves an existing calendar's flag alone; this sets it,
+	// scrubbing stored detail where redaction was just turned on.
+	if err := applyRedaction(ctx, cfg, st, log); err != nil {
+		return err
 	}
 
 	log.Info("account authorized",

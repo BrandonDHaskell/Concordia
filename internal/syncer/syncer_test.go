@@ -382,3 +382,30 @@ func TestCalendarFullResyncKeepsUnparseableEvent(t *testing.T) {
 		t.Errorf("occurrences = %d, want d1's last good occurrence kept", n)
 	}
 }
+
+// change_seq drives the web view's live update, so it moves only when stored
+// events change, not on every poll.
+func TestCalendarBumpsChangeSeqOnlyOnChange(t *testing.T) {
+	sy, ctx, cal := newSyncer(t)
+	p := &scriptedProvider{steps: []step{
+		{delta: provider.Delta{Changed: []provider.RawEvent{changed("d1", oneShot)}}, token: "SYNC1"},
+		{delta: provider.Delta{}, token: "SYNC2"},                                // nothing new
+		{delta: provider.Delta{Deleted: []string{"never-seen"}}, token: "SYNC3"}, // no-op tombstone
+		{delta: provider.Delta{Deleted: []string{"d1"}}, token: "SYNC4"},
+	}}
+	want := []int64{1, 1, 1, 2}
+
+	for i, w := range want {
+		cal.SyncToken = "SYNC" // not empty, so each step is a delta
+		if _, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon"); err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+		got, err := sy.Store.ChangeSeq(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != w {
+			t.Errorf("after step %d change_seq = %d, want %d", i, got, w)
+		}
+	}
+}

@@ -35,6 +35,14 @@ func TestOpenSetsPragmas(t *testing.T) {
 	if fk != 1 {
 		t.Errorf("foreign_keys = %d, want 1", fk)
 	}
+
+	var secureDelete int
+	if err := s.db.QueryRow(`PRAGMA secure_delete`).Scan(&secureDelete); err != nil {
+		t.Fatalf("PRAGMA secure_delete: %v", err)
+	}
+	if secureDelete != 1 {
+		t.Errorf("secure_delete = %d, want 1", secureDelete)
+	}
 }
 
 func TestMigrateCreatesSchema(t *testing.T) {

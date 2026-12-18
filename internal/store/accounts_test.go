@@ -109,8 +109,11 @@ func TestUpsertCalendarPreservesSyncState(t *testing.T) {
 		t.Fatalf("got %d calendars, want 1", len(cals))
 	}
 	got := cals[0]
-	if got.DisplayName != "Primary (renamed)" || !got.Redact {
+	if got.DisplayName != "Primary (renamed)" {
 		t.Errorf("discovery fields not updated: %+v", got)
+	}
+	if got.Redact {
+		t.Error("re-upsert changed redact; only SetCalendarRedact may, since it must also scrub")
 	}
 	if got.SyncToken != "tok-123" {
 		t.Errorf("sync_token clobbered by upsert: %q", got.SyncToken)
@@ -199,5 +202,103 @@ func TestWithTxRollback(t *testing.T) {
 	cals, _ := s.Calendars(ctx, acct.ID)
 	if len(cals) != 0 {
 		t.Errorf("rollback failed, %d calendars remain", len(cals))
+	}
+}
+
+func TestSetCalendarRedact(t *testing.T) {
+	s, ctx := migratedStore(t)
+	cal := calendarFixture(t, ctx, s)
+	start := time.Date(2026, 9, 14, 9, 0, 0, 0, time.UTC)
+
+	var liveID int
+	inTx(t, ctx, s, func(tx *sql.Tx) error {
+		for _, rid := range []string{"live", "gone"} {
+			id, err := s.UpsertEvent(ctx, tx, model.Event{
+				CalendarID: cal.ID, RemoteID: rid, UID: rid,
+				Summary: "Performance review", Location: "Room 4",
+				Raw:   []byte(`{"description":"salary"}`),
+				Start: start, End: start.Add(time.Hour), TZID: "UTC",
+			})
+			if err != nil {
+				return err
+			}
+			if rid == "live" {
+				liveID = int(id)
+				if err := s.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{
+					EventID: id, Owner: "brandon", Summary: "Performance review",
+					Start: start, End: start.Add(time.Hour),
+				}}); err != nil {
+					return err
+				}
+			}
+		}
+		_, err := s.TombstoneEvent(ctx, tx, cal.ID, "gone")
+		return err
+	})
+	setSyncToken(t, ctx, s, cal.ID, "tok", time.Now())
+
+	changed, err := s.SetCalendarRedact(ctx, cal.ID, true)
+	if err != nil || !changed {
+		t.Fatalf("SetCalendarRedact(on) = %v, %v; want true, nil", changed, err)
+	}
+
+	// Every event, the tombstoned one included, loses its detail.
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT remote_id, summary, location, raw IS NULL FROM events WHERE calendar_id = ?`, cal.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for rows.Next() {
+		var rid, summary, location string
+		var rawNull bool
+		if err := rows.Scan(&rid, &summary, &location, &rawNull); err != nil {
+			t.Fatal(err)
+		}
+		n++
+		if summary != model.RedactedSummary || location != "" || !rawNull {
+			t.Errorf("%s not scrubbed: summary=%q location=%q rawNull=%v", rid, summary, location, rawNull)
+		}
+	}
+	rows.Close()
+	if n != 2 {
+		t.Errorf("checked %d events, want 2", n)
+	}
+
+	var occs int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM occurrences WHERE event_id = ?`, liveID).Scan(&occs); err != nil {
+		t.Fatal(err)
+	}
+	if occs != 0 {
+		t.Errorf("%d occurrences kept the old summary, want 0", occs)
+	}
+
+	got, err := s.CalendarByID(ctx, cal.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Redact || got.SyncToken != "" {
+		t.Errorf("calendar after redact on: redact=%v token=%q, want true and empty", got.Redact, got.SyncToken)
+	}
+
+	if changed, err := s.SetCalendarRedact(ctx, cal.ID, true); err != nil || changed {
+		t.Errorf("repeat SetCalendarRedact(on) = %v, %v; want false, nil", changed, err)
+	}
+
+	// Turning it off clears the token so a full sync restores the detail.
+	setSyncToken(t, ctx, s, cal.ID, "tok2", time.Now())
+	if changed, err := s.SetCalendarRedact(ctx, cal.ID, false); err != nil || !changed {
+		t.Fatalf("SetCalendarRedact(off) = %v, %v; want true, nil", changed, err)
+	}
+	got, _ = s.CalendarByID(ctx, cal.ID)
+	if got.Redact || got.SyncToken != "" {
+		t.Errorf("calendar after redact off: redact=%v token=%q, want false and empty", got.Redact, got.SyncToken)
+	}
+}
+
+func TestSetCalendarRedactUnknownCalendar(t *testing.T) {
+	s, ctx := migratedStore(t)
+	if _, err := s.SetCalendarRedact(ctx, 999, true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
 	}
 }
