@@ -2,6 +2,7 @@ package syncer
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"log/slog"
 	"slices"
@@ -407,5 +408,40 @@ func TestCalendarBumpsChangeSeqOnlyOnChange(t *testing.T) {
 		if got != w {
 			t.Errorf("after step %d change_seq = %d, want %d", i, got, w)
 		}
+	}
+}
+
+// Tombstones from before the window are dropped by a full sync, the daily
+// housekeeping point, and left alone by deltas.
+func TestFullSyncPurgesOldTombstones(t *testing.T) {
+	sy, ctx, cal := newSyncer(t) // window starts 2026-09-01
+	err := sy.Store.WithTx(ctx, func(tx *sql.Tx) error {
+		_, err := sy.Store.UpsertEvent(ctx, tx, model.Event{
+			CalendarID: cal.ID, RemoteID: "gone", UID: "gone",
+			Start:     time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC),
+			End:       time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC),
+			DeletedAt: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC),
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &scriptedProvider{steps: []step{
+		{delta: provider.Delta{}, token: "SYNC2"},
+		{delta: provider.Delta{Changed: []provider.RawEvent{changed("d1", oneShot)}}, token: "SYNC3"},
+	}}
+
+	cal.SyncToken = "SYNC1" // delta
+	if res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon"); err != nil || res.Purged != 0 {
+		t.Fatalf("delta: purged %d, err %v; want 0", res.Purged, err)
+	}
+	cal.SyncToken = "" // full
+	res, err := sy.Calendar(ctx, p, normalize.Event, cal, model.ProviderGoogle, "brandon")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Purged != 1 {
+		t.Errorf("full sync purged %d, want 1", res.Purged)
 	}
 }

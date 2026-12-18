@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -340,5 +341,53 @@ func TestEventsByUIDsBeyondParameterLimit(t *testing.T) {
 			t.Fatalf("uid %s returned twice", ev.UID)
 		}
 		seen[ev.UID] = true
+	}
+}
+
+func TestPurgeTombstones(t *testing.T) {
+	s, ctx := migratedStore(t)
+	cal := calendarFixture(t, ctx, s)
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	start := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
+
+	inTx(t, ctx, s, func(tx *sql.Tx) error {
+		for _, ev := range []model.Event{
+			{RemoteID: "old", UID: "old", DeletedAt: now.AddDate(0, 0, -90)},
+			{RemoteID: "recent", UID: "recent", DeletedAt: now.AddDate(0, 0, -1)},
+			{RemoteID: "live", UID: "live"},
+		} {
+			ev.CalendarID, ev.Start, ev.End = cal.ID, start, start.Add(time.Hour)
+			if _, err := s.UpsertEvent(ctx, tx, ev); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+
+	var purged int
+	inTx(t, ctx, s, func(tx *sql.Tx) error {
+		var err error
+		purged, err = s.PurgeTombstones(ctx, tx, cal.ID, now.AddDate(0, 0, -60))
+		return err
+	})
+	if purged != 1 {
+		t.Errorf("purged = %d, want 1", purged)
+	}
+
+	var left []string
+	rows, err := s.db.QueryContext(ctx, `SELECT remote_id FROM events WHERE calendar_id = ? ORDER BY remote_id`, cal.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r string
+		if err := rows.Scan(&r); err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, r)
+	}
+	if strings.Join(left, ",") != "live,recent" {
+		t.Errorf("remaining = %v, want [live recent]", left)
 	}
 }

@@ -37,7 +37,9 @@ type Result struct {
 	// Skipped counts events that could not be normalized plus series that
 	// could not be expanded. They are logged and left out so the rest of the
 	// calendar still syncs and the token still advances.
-	Skipped    int
+	Skipped int
+	// Purged counts tombstones older than the window removed by a full sync.
+	Purged     int
 	FullResync bool
 	NextToken  string
 }
@@ -140,6 +142,14 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 			}
 			res.Deleted += extra
 			wrote = wrote || extra > 0
+
+			// A full sync is the daily housekeeping point: tombstones from
+			// before the window can no longer matter.
+			purged, err := s.Store.PurgeTombstones(ctx, tx, cal.ID, s.Window.Start)
+			if err != nil {
+				return err
+			}
+			res.Purged = purged
 		}
 
 		occCount, skippedSeries, err := s.reexpand(ctx, tx, cal, touched, owner)
@@ -162,7 +172,7 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 
 	log.Debug("calendar synced",
 		"changed", res.Changed, "deleted", res.Deleted,
-		"occurrences", res.Occurrences, "skipped", res.Skipped, "full", res.FullResync)
+		"occurrences", res.Occurrences, "skipped", res.Skipped, "purged", res.Purged, "full", res.FullResync)
 	return res, nil
 }
 
