@@ -52,9 +52,10 @@ func (h *hub) count() int {
 
 const defaultWatchInterval = 2 * time.Second
 
-// watch polls the database change version and broadcasts on every change, so
-// the web view refreshes shortly after a sync-once run. It returns when ctx is
-// cancelled.
+// watch polls the store's change sequence and broadcasts when it moves, so the
+// web view refreshes shortly after any sync that changed events, whether the
+// daemon's own or a sync-once run. Syncs that changed nothing do not move it.
+// It returns when ctx is cancelled.
 func (s *Server) watch(ctx context.Context) {
 	interval := s.cfg.WatchInterval
 	if interval <= 0 {
@@ -63,15 +64,15 @@ func (s *Server) watch(ctx context.Context) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 
-	last, _ := s.cfg.Store.DataVersion(ctx)
+	last, _ := s.cfg.Store.ChangeSeq(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			v, err := s.cfg.Store.DataVersion(ctx)
+			v, err := s.cfg.Store.ChangeSeq(ctx)
 			if err != nil {
-				s.log.Warn("watch: data_version failed", "err", err)
+				s.log.Warn("watch: reading change_seq failed", "err", err)
 				continue
 			}
 			if v != last {

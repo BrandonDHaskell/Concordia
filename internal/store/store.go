@@ -56,16 +56,24 @@ func (s *Store) Ping(ctx context.Context) error {
 	return s.db.PingContext(ctx)
 }
 
-// DataVersion returns SQLite's PRAGMA data_version. The value changes whenever
-// the database is written by a connection other than the pool this call lands
-// on, which makes it a cheap cross-process change signal (the daemon polls it
-// to detect a sync-once run and push an SSE update).
-func (s *Store) DataVersion(ctx context.Context) (int64, error) {
+// ChangeSeq returns the count of committed syncs that changed stored events.
+// The daemon polls it to push SSE updates, for its own syncs and for a
+// separate sync-once process alike.
+func (s *Store) ChangeSeq(ctx context.Context) (int64, error) {
 	var v int64
-	if err := s.db.QueryRowContext(ctx, "PRAGMA data_version").Scan(&v); err != nil {
-		return 0, fmt.Errorf("store: reading data_version: %w", err)
+	if err := s.db.QueryRowContext(ctx, `SELECT seq FROM change_seq WHERE id = 1`).Scan(&v); err != nil {
+		return 0, fmt.Errorf("store: reading change_seq: %w", err)
 	}
 	return v, nil
+}
+
+// BumpChangeSeq records that the transaction changed stored events. It must run
+// in that transaction, so the signal commits, or rolls back, with the data.
+func (s *Store) BumpChangeSeq(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE change_seq SET seq = seq + 1 WHERE id = 1`); err != nil {
+		return fmt.Errorf("store: bumping change_seq: %w", err)
+	}
+	return nil
 }
 
 // DB exposes the underlying handle for packages that run their own queries

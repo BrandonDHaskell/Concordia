@@ -78,6 +78,9 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 	}
 
 	err = s.Store.WithTx(ctx, func(tx *sql.Tx) error {
+		// wrote tracks whether stored events changed. An empty delta only
+		// records the token and time and must not wake the web view.
+		wrote := len(normalized) > 0
 		for _, ev := range normalized {
 			if _, err := s.Store.UpsertEvent(ctx, tx, ev); err != nil {
 				return err
@@ -91,6 +94,7 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 			}
 			if uid != "" {
 				touched[uid] = struct{}{}
+				wrote = true
 			}
 		}
 
@@ -100,6 +104,7 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 				return err
 			}
 			res.Deleted += extra
+			wrote = wrote || extra > 0
 		}
 
 		occCount, err := s.reexpand(ctx, tx, cal, touched, owner)
@@ -108,6 +113,11 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 		}
 		res.Occurrences = occCount
 
+		if wrote {
+			if err := s.Store.BumpChangeSeq(ctx, tx); err != nil {
+				return err
+			}
+		}
 		return s.Store.SetSyncToken(ctx, tx, cal.ID, next, time.Now())
 	})
 	if err != nil {
