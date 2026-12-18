@@ -7,27 +7,15 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/bhaskell/Concordia/internal/model"
+	"github.com/bhaskell/Concordia/internal/rules"
+	"github.com/bhaskell/Concordia/internal/slug"
 	"github.com/bhaskell/Concordia/internal/views"
-)
-
-// Supported provider identifiers for an account.
-const (
-	ProviderICloud = "icloud"
-	ProviderGoogle = "google"
-	ProviderGraph  = "graph"
-)
-
-// Supported rule actions.
-const (
-	ActionTag     = "tag"
-	ActionExclude = "exclude"
-	ActionRedact  = "redact"
 )
 
 // Config is the fully parsed and validated configuration.
@@ -156,26 +144,7 @@ func (a Account) Ref() string {
 	if a.CredentialRef != "" {
 		return a.CredentialRef
 	}
-	return slug(a.Name)
-}
-
-// slug reduces s to lowercase ASCII alphanumerics and single hyphens.
-func slug(s string) string {
-	var b strings.Builder
-	lastHyphen := false
-	for _, r := range strings.ToLower(s) {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-			lastHyphen = false
-		default:
-			if b.Len() > 0 && !lastHyphen {
-				b.WriteByte('-')
-				lastHyphen = true
-			}
-		}
-	}
-	return strings.Trim(b.String(), "-")
+	return slug.Make(a.Name)
 }
 
 // Rule matches occurrences and applies an action during materialization.
@@ -249,14 +218,14 @@ func (c *Config) validate() error {
 		}
 		seenRef[a.Ref()] = true
 
-		if a.Provider == ProviderGraph && c.Graph.ClientID == "" {
+		if a.Provider == model.ProviderGraph && c.Graph.ClientID == "" {
 			return fmt.Errorf("[[account]] %d (%q): provider %q requires [graph] client_id", i, a.Name, a.Provider)
 		}
 	}
-	for i, r := range c.Rules {
-		if err := r.validate(); err != nil {
-			return fmt.Errorf("[[rule]] %d: %w", i, err)
-		}
+	// Compiling is the validation: one definition of a valid rule, shared
+	// with the engine that runs them. Its errors name the rule ("rule 0: ...").
+	if _, err := rules.Compile(c.RuleSpecs()); err != nil {
+		return err
 	}
 	seen := make(map[string]bool, len(c.Views))
 	for i, v := range c.Views {
@@ -267,6 +236,35 @@ func (c *Config) validate() error {
 			return fmt.Errorf("[[view]] %d: duplicate view name %q", i, v.Name)
 		}
 		seen[v.Name] = true
+	}
+	return c.validateSlugs()
+}
+
+// validateSlugs checks the names people and views are served under. Two names
+// that reduce to the same slug ("Mary Ann" and "mary-ann") would share a feed
+// URL and a CalDAV collection, with one silently hiding the other, and a name
+// with no ASCII letters or digits has no usable slug at all.
+func (c *Config) validateSlugs() error {
+	owner := make(map[string]string)
+	check := func(kind, name, s string) error {
+		if s == "p-" || s == "v-" {
+			return fmt.Errorf("%s %q has no ASCII letters or digits to build its feed name from", kind, name)
+		}
+		if prev, ok := owner[s]; ok {
+			return fmt.Errorf("%s %q and %s share the feed name %q; rename one", kind, name, prev, s)
+		}
+		owner[s] = fmt.Sprintf("%s %q", kind, name)
+		return nil
+	}
+	for _, p := range c.People() {
+		if err := check("person", p, slug.Person(p)); err != nil {
+			return err
+		}
+	}
+	for _, v := range c.Views {
+		if err := check("view", v.Name, slug.View(v.Name)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -306,53 +304,16 @@ func (a *Account) validate() error {
 		}
 	}
 	switch a.Provider {
-	case ProviderICloud:
+	case model.ProviderICloud:
 		if a.Username == "" {
 			return fmt.Errorf("username is required for provider %q", a.Provider)
 		}
-	case ProviderGoogle, ProviderGraph:
+	case model.ProviderGoogle, model.ProviderGraph:
 		// OAuth accounts carry no username in config.
 	case "":
 		return fmt.Errorf("provider is required")
 	default:
 		return fmt.Errorf("unknown provider %q", a.Provider)
-	}
-	return nil
-}
-
-func (r *Rule) validate() error {
-	set := 0
-	for _, m := range []string{r.MatchCalendar, r.MatchTitle, r.MatchLocation} {
-		if m != "" {
-			set++
-		}
-	}
-	if set != 1 {
-		return fmt.Errorf("exactly one of match_calendar, match_title, match_location must be set")
-	}
-	if r.MatchTitle != "" {
-		if _, err := regexp.Compile(r.MatchTitle); err != nil {
-			return fmt.Errorf("match_title is not a valid regexp: %w", err)
-		}
-	}
-	if r.MatchLocation != "" {
-		if _, err := regexp.Compile(r.MatchLocation); err != nil {
-			return fmt.Errorf("match_location is not a valid regexp: %w", err)
-		}
-	}
-	switch r.Action {
-	case ActionTag:
-		if r.Tag == "" {
-			return fmt.Errorf("action %q requires tag", r.Action)
-		}
-	case ActionExclude, ActionRedact:
-		if r.Tag != "" {
-			return fmt.Errorf("action %q does not take tag", r.Action)
-		}
-	case "":
-		return fmt.Errorf("action is required")
-	default:
-		return fmt.Errorf("unknown action %q", r.Action)
 	}
 	return nil
 }
@@ -368,6 +329,21 @@ func (v *View) validate() error {
 		return fmt.Errorf("predicate: %w", err)
 	}
 	return nil
+}
+
+// RuleSpecs returns the config rules in the form the rules engine compiles.
+func (c *Config) RuleSpecs() []rules.Spec {
+	specs := make([]rules.Spec, len(c.Rules))
+	for i, r := range c.Rules {
+		specs[i] = rules.Spec{
+			MatchCalendar: r.MatchCalendar,
+			MatchTitle:    r.MatchTitle,
+			MatchLocation: r.MatchLocation,
+			Action:        r.Action,
+			Tag:           r.Tag,
+		}
+	}
+	return specs
 }
 
 // ParsedViews returns the config views with their predicates compiled.

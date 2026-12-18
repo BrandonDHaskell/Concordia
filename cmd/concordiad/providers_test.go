@@ -5,11 +5,12 @@ import (
 	"testing"
 
 	"github.com/bhaskell/Concordia/internal/config"
+	"github.com/bhaskell/Concordia/internal/model"
 )
 
 func TestOAuthConfigForGraph(t *testing.T) {
 	cfg := &config.Config{Graph: config.Graph{ClientID: "app-guid", Tenant: "organizations"}}
-	acct := config.Account{Provider: config.ProviderGraph, Name: "Work"}
+	acct := config.Account{Provider: model.ProviderGraph, Name: "Work"}
 
 	oc, err := oauthConfigFor(cfg, acct)
 	if err != nil {
@@ -25,7 +26,7 @@ func TestOAuthConfigForGraph(t *testing.T) {
 
 func TestOAuthConfigForGraphMissingClientID(t *testing.T) {
 	cfg := &config.Config{}
-	acct := config.Account{Provider: config.ProviderGraph, Name: "Work"}
+	acct := config.Account{Provider: model.ProviderGraph, Name: "Work"}
 	if _, err := oauthConfigFor(cfg, acct); err == nil {
 		t.Fatal("expected an error when [graph] client_id is unset")
 	}
