@@ -3,6 +3,7 @@ package web
 import (
 	"html/template"
 	"io/fs"
+	"strings"
 	"testing"
 )
 
@@ -18,5 +19,22 @@ func TestStaticAssetsPresent(t *testing.T) {
 		if _, err := fs.Stat(Static, name); err != nil {
 			t.Errorf("missing asset %s: %v", name, err)
 		}
+	}
+}
+
+// TestLiveUpdateFetchesFragment guards the SSE refresh target. Fetching the
+// current path instead ("/") swaps the whole layout into #view, which re-runs
+// app.js and opens another EventSource on every change.
+func TestLiveUpdateFetchesFragment(t *testing.T) {
+	b, err := fs.ReadFile(Static, "static/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js := string(b)
+	if !strings.Contains(js, `"/view" + location.search`) {
+		t.Error("app.js must refresh from the /view fragment")
+	}
+	if strings.Contains(js, "location.pathname") {
+		t.Error("app.js refreshes from location.pathname, which returns the full page")
 	}
 }
