@@ -115,9 +115,11 @@ type Server struct {
 // Account is one provider login belonging to one person. Credentials are never
 // stored here; the credential ref names an out-of-band secret (a token file).
 type Account struct {
-	Person        string `toml:"person"`
-	Provider      string `toml:"provider"`
-	Name          string `toml:"name"`
+	Person   string `toml:"person"`
+	Provider string `toml:"provider"`
+	Name     string `toml:"name"`
+	// Username is the iCloud login. Kept so an iCloud account fails with
+	// "not implemented" rather than as an unknown key, and for the provider.
 	Username      string `toml:"username"`
 	CredentialRef string `toml:"credential_ref"`
 	// RedactCalendars lists calendars, by display name or remote id, whose
@@ -305,9 +307,7 @@ func (a *Account) validate() error {
 	}
 	switch a.Provider {
 	case model.ProviderICloud:
-		if a.Username == "" {
-			return fmt.Errorf("username is required for provider %q", a.Provider)
-		}
+		return fmt.Errorf("provider %q is not implemented yet; remove this account", a.Provider)
 	case model.ProviderGoogle, model.ProviderGraph:
 		// OAuth accounts carry no username in config.
 	case "":

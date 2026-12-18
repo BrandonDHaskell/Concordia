@@ -15,10 +15,9 @@ window_back = "60d"
 window_fwd  = "400d"
 
 [[account]]
-person   = "brandon"
-provider = "icloud"
-name     = "iCloud"
-username = "brandon@example.com"
+person   = "kim"
+provider = "google"
+name     = "Kim Gmail"
 
 [[account]]
 person   = "brandon"
@@ -142,12 +141,13 @@ provider = "yahoo"
 name     = "Yahoo"`,
 		},
 		{
-			name: "icloud without username",
+			name: "icloud not implemented",
 			body: serverOK + `
 [[account]]
 person   = "a"
 provider = "icloud"
-name     = "iCloud"`,
+name     = "iCloud"
+username = "a@example.com"`,
 		},
 		{
 			name: "invalid match_calendar regexp",
