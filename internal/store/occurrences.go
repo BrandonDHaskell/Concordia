@@ -50,9 +50,14 @@ const tagSep = "\x1f"
 // OccurrenceQuery filters a read of the occurrences table. Zero fields are
 // "any". Owner and Tag filter in SQL; view predicates are applied by the
 // caller, since store must not depend on internal/views.
+//
+// All-day occurrences are stored as calendar dates, not instants, so they are
+// matched against the calendar dates of From and To in Loc rather than against
+// the instants themselves (invariant 5). Nil Loc means UTC.
 type OccurrenceQuery struct {
 	From  time.Time
 	To    time.Time
+	Loc   *time.Location
 	Owner string
 	Tag   string
 }
@@ -77,8 +82,14 @@ type OccurrenceRow struct {
 // Occurrences returns occurrences overlapping [From, To), optionally filtered
 // by owner and tag, ordered by start.
 func (s *Store) Occurrences(ctx context.Context, q OccurrenceQuery) ([]OccurrenceRow, error) {
-	where := []string{"o.start_utc < ?", "o.end_utc > ?"}
-	args := []any{bound(q.To, "9999-12-31T23:59:59Z"), bound(q.From, "")}
+	// A bare date sorts before every RFC3339 instant on the same day, so the
+	// two kinds of row cannot share one string comparison.
+	where := []string{`((o.is_all_day = 0 AND o.start_utc < ? AND o.end_utc > ?)
+	     OR (o.is_all_day = 1 AND o.start_utc < ? AND o.end_utc > ?))`}
+	args := []any{
+		bound(q.To, "9999-12-31T23:59:59Z"), bound(q.From, ""),
+		dateBound(q.To, q.Loc, "9999-12-31"), dateBound(q.From, q.Loc, ""),
+	}
 	if q.Owner != "" {
 		where = append(where, "o.owner = ?")
 		args = append(args, q.Owner)
@@ -151,6 +162,18 @@ func bound(t time.Time, open string) string {
 		return open
 	}
 	return t.UTC().Format(time.RFC3339)
+}
+
+// dateBound renders a query bound as the calendar date of t in loc, for
+// comparison with all-day rows, substituting open when the time is zero.
+func dateBound(t time.Time, loc *time.Location, open string) string {
+	if t.IsZero() {
+		return open
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	return t.In(loc).Format(dateLayout)
 }
 
 // CountOccurrences returns how many occurrence rows a calendar has, for
