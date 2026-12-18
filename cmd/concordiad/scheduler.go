@@ -27,6 +27,15 @@ func buildScheduler(cfg *config.Config, st *store.Store, log *slog.Logger, rec s
 		return buildProviderFor(ctx, cfg, tokStore, acct.Provider, acct.CredentialRef)
 	}
 
+	byRef := make(map[string]config.Account, len(cfg.Accounts))
+	for _, a := range cfg.Accounts {
+		byRef[a.Ref()] = a
+	}
+	redacts := func(acct model.Account, cal model.Calendar) bool {
+		a, ok := byRef[acct.CredentialRef]
+		return ok && a.RedactsCalendar(cal.RemoteID, cal.DisplayName)
+	}
+
 	return &syncer.Scheduler{
 		Store:      st,
 		Provider:   build,
@@ -44,5 +53,6 @@ func buildScheduler(cfg *config.Config, st *store.Store, log *slog.Logger, rec s
 		},
 		Log:     log,
 		Metrics: rec,
+		Redacts: redacts,
 	}, nil
 }

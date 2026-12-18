@@ -51,7 +51,7 @@ type Sync struct {
 	Jitter        Duration `toml:"jitter"`         // random spread added to each wait
 	MaxBackoff    Duration `toml:"max_backoff"`    // cap on backoff after failures
 	DegradedAfter int      `toml:"degraded_after"` // consecutive failures before "degraded"
-	Rescan        Duration `toml:"rescan"`         // how often to re-list calendars
+	Rescan        Duration `toml:"rescan"`         // how often to re-list each account's calendars from its provider
 	// FullResync is how often each calendar re-fetches its whole window
 	// instead of a delta, which slides the window forward.
 	FullResync Duration `toml:"full_resync"`

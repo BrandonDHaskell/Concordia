@@ -84,7 +84,10 @@ type OccurrenceRow struct {
 func (s *Store) Occurrences(ctx context.Context, q OccurrenceQuery) ([]OccurrenceRow, error) {
 	// A bare date sorts before every RFC3339 instant on the same day, so the
 	// two kinds of row cannot share one string comparison.
-	where := []string{`((o.is_all_day = 0 AND o.start_utc < ? AND o.end_utc > ?)
+	// A disabled calendar (no longer listed by its provider) or account (no
+	// longer in config) keeps its rows, so re-enabling it restores them, but
+	// it is not served.
+	where := []string{"c.enabled = 1", "a.enabled = 1", `((o.is_all_day = 0 AND o.start_utc < ? AND o.end_utc > ?)
 	     OR (o.is_all_day = 1 AND o.start_utc < ? AND o.end_utc > ?))`}
 	args := []any{
 		bound(q.To, "9999-12-31T23:59:59Z"), bound(q.From, ""),
@@ -107,6 +110,7 @@ func (s *Store) Occurrences(ctx context.Context, q OccurrenceQuery) ([]Occurrenc
 		FROM occurrences o
 		JOIN events e ON e.id = o.event_id
 		JOIN calendars c ON c.id = e.calendar_id
+		JOIN accounts a ON a.id = c.account_id
 		LEFT JOIN occurrence_tags ot ON ot.occurrence_id = o.id
 		WHERE `+strings.Join(where, " AND ")+`
 		GROUP BY o.id
