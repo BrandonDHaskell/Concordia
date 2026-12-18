@@ -37,7 +37,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	dsn := path + "?_pragma=busy_timeout(5000)" +
 		"&_pragma=journal_mode(WAL)" +
 		"&_pragma=foreign_keys(ON)" +
-		"&_pragma=synchronous(NORMAL)"
+		"&_pragma=synchronous(NORMAL)" +
+		// Zero freed pages so text scrubbed by SetCalendarRedact does not
+		// linger in the file.
+		"&_pragma=secure_delete(ON)"
 
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

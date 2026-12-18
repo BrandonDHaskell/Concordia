@@ -132,6 +132,22 @@ type Account struct {
 	Name          string `toml:"name"`
 	Username      string `toml:"username"`
 	CredentialRef string `toml:"credential_ref"`
+	// RedactCalendars lists calendars, by display name or remote id, whose
+	// events are reduced to busy blocks at ingest: summary, location, and the
+	// raw payload never reach the database (invariant 8). Unlike a redact
+	// rule, which only changes what is served, this keeps the detail off disk.
+	RedactCalendars []string `toml:"redact_calendars"`
+}
+
+// RedactsCalendar reports whether a calendar of this account, identified by its
+// remote id and display name, is listed in redact_calendars.
+func (a Account) RedactsCalendar(remoteID, displayName string) bool {
+	for _, name := range a.RedactCalendars {
+		if name == remoteID || name == displayName {
+			return true
+		}
+	}
+	return false
 }
 
 // Ref returns the account's credential ref: the configured value, or a slug of
@@ -283,6 +299,11 @@ func (a *Account) validate() error {
 	}
 	if ref := a.Ref(); ref == "" || strings.ContainsAny(ref, `/\`) || ref == "." || ref == ".." {
 		return fmt.Errorf("credential ref %q is not a valid filename component (set credential_ref explicitly)", ref)
+	}
+	for _, name := range a.RedactCalendars {
+		if strings.TrimSpace(name) == "" {
+			return fmt.Errorf("redact_calendars has an empty entry")
+		}
 	}
 	switch a.Provider {
 	case ProviderICloud:

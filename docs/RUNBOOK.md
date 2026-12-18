@@ -156,9 +156,11 @@ upgrade, following [Restore](#restore), before starting the old binary.
 ### What is backed up
 
 The SQLite database only: accounts, calendars, sync tokens, events, and
-occurrences. For calendars marked `redact`, the summary, location,
-description, and attendees were dropped at ingest, so that detail is not in
-the database or its backups.
+occurrences. For calendars listed in `redact_calendars`, the summary,
+location, description, and attendees were dropped at ingest, so that detail is
+not in the database or its backups. Snapshots taken before a calendar was
+added to `redact_calendars` still hold its detail: delete those snapshots if
+that matters.
 
 These are deliberately **not** in a backup and must be kept or recreated
 separately:

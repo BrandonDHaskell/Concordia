@@ -50,6 +50,10 @@ func runSyncOnce(ctx context.Context, args []string, log *slog.Logger) error {
 		return err
 	}
 
+	if err := applyRedaction(ctx, cfg, st, log); err != nil {
+		return err
+	}
+
 	row, err := st.AccountByCredentialRef(ctx, acct.Ref())
 	if err != nil {
 		return fmt.Errorf("account not authorized yet (run: concordiad auth %s --account %q): %w", acct.Provider, acct.Name, err)

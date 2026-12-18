@@ -52,16 +52,16 @@ func (s *Store) AccountByCredentialRef(ctx context.Context, ref string) (model.A
 }
 
 // UpsertCalendar inserts c, or updates the existing calendar with the same
-// (account_id, remote_id). It only writes discovery fields: display_name,
-// redact, and enabled. sync_token, last_sync_at, and last_error belong to the
-// sync path and are left untouched.
+// (account_id, remote_id). On update it only writes discovery fields:
+// display_name and enabled. sync_token, last_sync_at, and last_error belong to
+// the sync path, and redact belongs to SetCalendarRedact, because turning it on
+// must also scrub what is already stored. A new calendar takes c.Redact.
 func (s *Store) UpsertCalendar(ctx context.Context, c model.Calendar) (model.Calendar, error) {
 	err := s.db.QueryRowContext(ctx, `
 		INSERT INTO calendars (account_id, remote_id, display_name, redact, enabled)
 		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (account_id, remote_id) DO UPDATE SET
 			display_name = excluded.display_name,
-			redact       = excluded.redact,
 			enabled      = excluded.enabled
 		RETURNING id`,
 		c.AccountID, c.RemoteID, c.DisplayName, boolToInt(c.Redact), boolToInt(c.Enabled),
@@ -182,6 +182,63 @@ func (s *Store) EnabledAccounts(ctx context.Context) (map[int64]model.Account, e
 		out[a.ID] = a
 	}
 	return out, rows.Err()
+}
+
+// SetCalendarRedact sets a calendar's redact flag and reports whether it
+// changed. Normalize redacts new events for a flagged calendar (invariant 8),
+// but events stored before the flag was set still hold their detail, so
+// turning it on also scrubs every stored event of the calendar, deleted ones
+// included: summary becomes model.RedactedSummary, and location and the raw
+// payload are cleared. Its occurrences are deleted (they are derived and
+// carry the old summary) and the sync token is cleared, so the next sync is a
+// full one that rebuilds them. Turning it off only clears the token, so the
+// next full sync brings the detail back. All of it runs in one transaction.
+func (s *Store) SetCalendarRedact(ctx context.Context, calID int64, on bool) (bool, error) {
+	changed := false
+	err := s.WithTx(ctx, func(tx *sql.Tx) error {
+		var cur int
+		err := tx.QueryRowContext(ctx, `SELECT redact FROM calendars WHERE id = ?`, calID).Scan(&cur)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("store: calendar %d: %w", calID, ErrNotFound)
+		}
+		if err != nil {
+			return fmt.Errorf("store: reading redact for calendar %d: %w", calID, err)
+		}
+		if (cur != 0) == on {
+			return nil
+		}
+		changed = true
+
+		if on {
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE events SET summary = ?, location = '', raw = NULL
+				WHERE calendar_id = ?`, model.RedactedSummary, calID); err != nil {
+				return fmt.Errorf("store: scrubbing events of calendar %d: %w", calID, err)
+			}
+			if _, err := tx.ExecContext(ctx, `
+				DELETE FROM occurrences
+				WHERE event_id IN (SELECT id FROM events WHERE calendar_id = ?)`, calID); err != nil {
+				return fmt.Errorf("store: clearing occurrences of calendar %d: %w", calID, err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE calendars SET redact = ?, sync_token = NULL WHERE id = ?`,
+			boolToInt(on), calID); err != nil {
+			return fmt.Errorf("store: setting redact for calendar %d: %w", calID, err)
+		}
+		return nil
+	})
+	if err != nil || !changed || !on {
+		return changed, err
+	}
+	// The WAL still holds the pre-scrub page images, which secure_delete does
+	// not reach. A truncating checkpoint copies the scrubbed pages into the
+	// database and empties the WAL. It is best effort: with a reader active it
+	// reports busy instead of failing, and the WAL is reused soon anyway.
+	if _, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		return changed, fmt.Errorf("store: checkpoint after scrubbing calendar %d: %w", calID, err)
+	}
+	return changed, nil
 }
 
 // SetSyncToken records a successful sync of a calendar: the new delta token,
