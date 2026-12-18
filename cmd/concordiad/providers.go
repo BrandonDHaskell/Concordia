@@ -10,7 +10,6 @@ import (
 
 	"github.com/bhaskell/Concordia/internal/auth"
 	"github.com/bhaskell/Concordia/internal/config"
-	"github.com/bhaskell/Concordia/internal/model"
 	"github.com/bhaskell/Concordia/internal/provider"
 	googleprov "github.com/bhaskell/Concordia/internal/provider/google"
 	graphprov "github.com/bhaskell/Concordia/internal/provider/graph"
@@ -19,7 +18,7 @@ import (
 // calendarProvider is a provider that can also enumerate its calendars.
 type calendarProvider interface {
 	provider.Provider
-	Calendars(ctx context.Context) ([]model.Calendar, error)
+	provider.CalendarLister
 }
 
 // tokenDir is where per-account OAuth token files live: under the systemd state

@@ -69,6 +69,11 @@ type Scheduler struct {
 	Metrics Recorder
 	// Now overrides the clock for the rolling window, for tests.
 	Now func() time.Time
+	// Redacts reports whether config redacts a calendar of acct. Discovery
+	// uses it for newly found calendars and to keep existing ones in step
+	// (a renamed calendar can start or stop matching). Nil disables that, and
+	// new calendars are stored unredacted.
+	Redacts func(acct model.Account, cal model.Calendar) bool
 
 	provCache sync.Map // account id -> provider.Provider
 
@@ -76,8 +81,9 @@ type Scheduler struct {
 	holds  map[int64]time.Time // account id -> no sync before this (throttling)
 }
 
-// Run supervises one goroutine per enabled calendar, re-listing periodically to
-// pick up newly authorized accounts and drop disabled ones. It returns when ctx
+// Run supervises one goroutine per enabled calendar. At start and every Rescan
+// it asks each account's provider for its calendars (discover), then starts
+// loops for newly enabled calendars and stops those that were disabled. It returns when ctx
 // is cancelled, after all loops have stopped.
 func (sc *Scheduler) Run(ctx context.Context) error {
 	cfg := sc.Config.withDefaults()
@@ -87,6 +93,7 @@ func (sc *Scheduler) Run(ctx context.Context) error {
 	running := make(map[int64]context.CancelFunc)
 
 	reconcile := func() {
+		sc.discover(ctx)
 		cals, err := sc.Store.EnabledCalendars(ctx)
 		if err != nil {
 			log.Warn("scheduler: listing calendars", "err", err)
@@ -181,6 +188,13 @@ func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerCon
 			if ctx.Err() != nil {
 				return
 			}
+			if errors.Is(err, ErrRedactionChanged) {
+				// Not a failure: the calendar changed under the sync. Retry
+				// soon with the calendar reloaded.
+				log.Info("calendar redaction changed during sync, retrying")
+				delay = jitter(cfg.Jitter)
+				continue
+			}
 			failures++
 			report.Failures = failures
 			report.Degraded = failures >= cfg.DegradedAfter
@@ -217,6 +231,93 @@ func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerCon
 			log.Info("calendar changes applied", "count", n)
 		}
 		delay = cfg.Interval + jitter(cfg.Jitter)
+	}
+}
+
+// discover lists each enabled account's calendars from its provider and
+// reconciles the store with the result: new calendars are added (redacted from
+// the start when config says so), ones the provider stopped listing are
+// disabled, and an existing calendar whose redaction no longer matches config
+// is brought in step through SetCalendarRedact, which scrubs on the way in.
+// Failures are logged per account and retried at the next rescan; a provider
+// that cannot list calendars is skipped.
+func (sc *Scheduler) discover(ctx context.Context) {
+	log := sc.log()
+	accts, err := sc.Store.EnabledAccounts(ctx)
+	if err != nil {
+		log.Warn("discovery: listing accounts", "err", err)
+		return
+	}
+	for _, acct := range accts {
+		if ctx.Err() != nil {
+			return
+		}
+		if sc.holdRemaining(acct.ID) > 0 {
+			continue
+		}
+		alog := log.With("account", acct.DisplayName)
+
+		prov, err := sc.provider(ctx, acct)
+		if err != nil {
+			alog.Warn("discovery: building provider", "err", ScrubError(err))
+			continue
+		}
+		lister, ok := prov.(provider.CalendarLister)
+		if !ok {
+			continue
+		}
+		listed, err := lister.Calendars(ctx)
+		if err != nil {
+			var te *provider.ThrottledError
+			switch {
+			case errors.As(err, &te):
+				sc.hold(acct.ID, te.RetryAfter)
+				sc.recorder().RecordHold(acct, te.RetryAfter)
+			case errors.Is(err, provider.ErrUnauthorized):
+				sc.provCache.CompareAndDelete(acct.ID, prov)
+			}
+			alog.Warn("discovery: listing calendars", "err", ScrubError(err))
+			continue
+		}
+
+		for i := range listed {
+			listed[i].AccountID = acct.ID
+			listed[i].Redact = sc.Redacts != nil && sc.Redacts(acct, listed[i])
+		}
+		ch, err := sc.Store.ReconcileCalendars(ctx, acct.ID, listed)
+		if err != nil {
+			alog.Warn("discovery: storing calendars", "err", err)
+			continue
+		}
+		for _, c := range ch.Added {
+			alog.Info("calendar discovered", "calendar_id", c.RemoteID, "calendar", c.DisplayName, "redact", c.Redact)
+		}
+		for _, c := range ch.Reenabled {
+			alog.Info("calendar listed again, re-enabled", "calendar_id", c.RemoteID, "calendar", c.DisplayName)
+		}
+		for _, c := range ch.Disabled {
+			alog.Warn("calendar no longer listed by provider, disabled", "calendar_id", c.RemoteID, "calendar", c.DisplayName)
+		}
+
+		if sc.Redacts == nil {
+			continue
+		}
+		cals, err := sc.Store.Calendars(ctx, acct.ID)
+		if err != nil {
+			alog.Warn("discovery: reloading calendars", "err", err)
+			continue
+		}
+		for _, c := range cals {
+			want := sc.Redacts(acct, c)
+			if want == c.Redact {
+				continue
+			}
+			if _, err := sc.Store.SetCalendarRedact(ctx, c.ID, want); err != nil {
+				alog.Warn("discovery: updating redaction", "calendar_id", c.RemoteID, "err", err)
+				continue
+			}
+			alog.Info("calendar redaction changed", "calendar_id", c.RemoteID, "calendar", c.DisplayName, "redact", want)
+		}
 	}
 }
 

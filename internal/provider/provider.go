@@ -66,6 +66,12 @@ type Delta struct {
 	FullResync bool
 }
 
+// CalendarLister lists the calendars of a provider's account, for discovery.
+// Only RemoteID, DisplayName, and Enabled are populated.
+type CalendarLister interface {
+	Calendars(ctx context.Context) ([]model.Calendar, error)
+}
+
 // Provider fetches changes for a single remote calendar. An implementation is
 // bound to one account's credentials and may sync any calendar in that account.
 type Provider interface {

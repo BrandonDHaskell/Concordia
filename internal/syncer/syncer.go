@@ -7,6 +7,7 @@ package syncer
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -18,6 +19,11 @@ import (
 	"github.com/bhaskell/Concordia/internal/rules"
 	"github.com/bhaskell/Concordia/internal/store"
 )
+
+// ErrRedactionChanged reports that the calendar's redact flag changed while the
+// sync was fetching, so its events were normalized under the wrong policy.
+// Nothing is written; the caller retries with the calendar reloaded.
+var ErrRedactionChanged = errors.New("syncer: calendar redaction changed during sync")
 
 // Normalizer turns a raw provider event into a model.Event. normalize.Event
 // satisfies it.
@@ -94,6 +100,19 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 	}
 
 	err = s.Store.WithTx(ctx, func(tx *sql.Tx) error {
+		// cal was loaded before the provider call, and redaction may have been
+		// turned on since (by discovery, or "concordiad auth" in another
+		// process), scrubbing what was stored. Writing events normalized
+		// without it would put plaintext back (invariant 8). The transaction
+		// holds the write lock, so the flag cannot change after this check.
+		redact, err := s.Store.CalendarRedact(ctx, tx, cal.ID)
+		if err != nil {
+			return err
+		}
+		if redact != cal.Redact {
+			return ErrRedactionChanged
+		}
+
 		// wrote tracks whether stored events changed. An empty delta only
 		// records the token and time and must not wake the web view.
 		wrote := len(normalized) > 0

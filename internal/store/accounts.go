@@ -184,6 +184,159 @@ func (s *Store) EnabledAccounts(ctx context.Context) (map[int64]model.Account, e
 	return out, rows.Err()
 }
 
+// CalendarRedact reads a calendar's redact flag inside tx. The sync path checks
+// it in its own transaction, so a flag turned on after the sync started (and
+// its stored detail scrubbed) is seen before plaintext is written.
+func (s *Store) CalendarRedact(ctx context.Context, tx *sql.Tx, calID int64) (bool, error) {
+	var redact int
+	err := tx.QueryRowContext(ctx, `SELECT redact FROM calendars WHERE id = ?`, calID).Scan(&redact)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("store: calendar %d: %w", calID, ErrNotFound)
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: reading redact for calendar %d: %w", calID, err)
+	}
+	return redact != 0, nil
+}
+
+// CalendarChanges reports what ReconcileCalendars did, for logging.
+type CalendarChanges struct {
+	Added     []model.Calendar
+	Disabled  []model.Calendar
+	Reenabled []model.Calendar
+}
+
+// ReconcileCalendars makes an account's stored calendars match a fresh listing
+// from its provider, in one transaction. A calendar new to the store is
+// inserted with the listing's DisplayName and Redact, so a calendar configured
+// for redaction is redacted from its first sync. A listed calendar has its
+// name updated and is enabled. A stored calendar missing from the listing is
+// disabled, not deleted: its events stay, unserved, until it reappears.
+//
+// An empty listing disables nothing, since a provider glitch that returns no
+// calendars must not hide a whole account. The redact flag of an existing
+// calendar is left alone; SetCalendarRedact owns it.
+func (s *Store) ReconcileCalendars(ctx context.Context, accountID int64, listed []model.Calendar) (CalendarChanges, error) {
+	var ch CalendarChanges
+	err := s.WithTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT id, account_id, remote_id, display_name,
+			       COALESCE(sync_token, ''), COALESCE(last_sync_at, ''),
+			       COALESCE(last_error, ''), redact, enabled
+			FROM calendars WHERE account_id = ?`, accountID)
+		if err != nil {
+			return fmt.Errorf("store: listing calendars for account %d: %w", accountID, err)
+		}
+		stored, err := scanCalendars(rows)
+		if err != nil {
+			return err
+		}
+		byRemote := make(map[string]model.Calendar, len(stored))
+		for _, c := range stored {
+			byRemote[c.RemoteID] = c
+		}
+
+		seen := make(map[string]bool, len(listed))
+		for _, c := range listed {
+			seen[c.RemoteID] = true
+			old, ok := byRemote[c.RemoteID]
+			if !ok {
+				c.AccountID, c.Enabled = accountID, true
+				if err := tx.QueryRowContext(ctx, `
+					INSERT INTO calendars (account_id, remote_id, display_name, redact, enabled)
+					VALUES (?, ?, ?, ?, 1) RETURNING id`,
+					accountID, c.RemoteID, c.DisplayName, boolToInt(c.Redact),
+				).Scan(&c.ID); err != nil {
+					return fmt.Errorf("store: adding calendar %q: %w", c.RemoteID, err)
+				}
+				ch.Added = append(ch.Added, c)
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE calendars SET display_name = ?, enabled = 1 WHERE id = ?`,
+				c.DisplayName, old.ID); err != nil {
+				return fmt.Errorf("store: updating calendar %q: %w", c.RemoteID, err)
+			}
+			if !old.Enabled {
+				old.DisplayName, old.Enabled = c.DisplayName, true
+				ch.Reenabled = append(ch.Reenabled, old)
+			}
+		}
+
+		if len(listed) == 0 {
+			return nil
+		}
+		for _, c := range stored {
+			if seen[c.RemoteID] || !c.Enabled {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE calendars SET enabled = 0 WHERE id = ?`, c.ID); err != nil {
+				return fmt.Errorf("store: disabling calendar %q: %w", c.RemoteID, err)
+			}
+			c.Enabled = false
+			ch.Disabled = append(ch.Disabled, c)
+		}
+		return nil
+	})
+	return ch, err
+}
+
+// SetAccountsEnabled enables exactly the accounts whose credential_ref is in
+// refs (the accounts in config) and disables the rest, so an account removed
+// from config stops syncing and is no longer served. It returns the refs it
+// disabled. An account not yet stored is not created here; "concordiad auth"
+// does that.
+func (s *Store) SetAccountsEnabled(ctx context.Context, refs []string) ([]string, error) {
+	want := make(map[string]bool, len(refs))
+	for _, r := range refs {
+		want[r] = true
+	}
+	var disabled []string
+	err := s.WithTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT id, credential_ref, enabled FROM accounts`)
+		if err != nil {
+			return fmt.Errorf("store: listing accounts: %w", err)
+		}
+		type acct struct {
+			id      int64
+			ref     string
+			enabled bool
+		}
+		var all []acct
+		for rows.Next() {
+			var a acct
+			var en int
+			if err := rows.Scan(&a.id, &a.ref, &en); err != nil {
+				rows.Close()
+				return fmt.Errorf("store: scanning account: %w", err)
+			}
+			a.enabled = en != 0
+			all = append(all, a)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+
+		for _, a := range all {
+			if a.enabled == want[a.ref] {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET enabled = ? WHERE id = ?`,
+				boolToInt(want[a.ref]), a.id); err != nil {
+				return fmt.Errorf("store: setting account %q enabled: %w", a.ref, err)
+			}
+			if !want[a.ref] {
+				disabled = append(disabled, a.ref)
+			}
+		}
+		return nil
+	})
+	return disabled, err
+}
+
 // SetCalendarRedact sets a calendar's redact flag and reports whether it
 // changed. Normalize redacts new events for a flagged calendar (invariant 8),
 // but events stored before the flag was set still hold their detail, so

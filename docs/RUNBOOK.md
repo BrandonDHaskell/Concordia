@@ -108,6 +108,15 @@ copied to.
    calendars. The running daemon picks the account up within `rescan`
    (default 5 minutes), or at once after `sudo systemctl restart concordiad`.
 
+   You do not need to re-run `auth` when calendars change later. Every
+   `rescan`, the daemon re-lists each account's calendars: a new one starts
+   syncing (redacted from the start if `redact_calendars` names it), one the
+   provider no longer lists is disabled and drops out of the web view, feeds
+   and CalDAV, and a renamed one is re-checked against `redact_calendars`. An
+   account removed from the config stops syncing at the next daemon start.
+   Disabled calendars and accounts keep their data and come back if they
+   reappear.
+
 7. Check it:
 
    ```
