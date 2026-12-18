@@ -52,6 +52,20 @@ Three layers, applied when occurrences are materialized:
   action         = "redact"     # occurrence shows as "Busy"; the stored event keeps its detail
   ```
 
+- **Calendar redaction**: to keep a calendar's detail off disk entirely, list
+  it on its account instead of using a rule:
+
+  ```toml
+  [[account]]
+  # ...
+  redact_calendars = ["Calendar"]   # display name or remote id
+  ```
+
+  Its events are reduced to "Busy" blocks at ingest. It takes effect at the next
+  daemon start: turning it on scrubs detail already stored, and turning it off
+  brings the detail back at the next sync. Backups taken before it was turned
+  on still contain the detail.
+
 **Views** are named predicates over owner and tags with a stable meaning:
 
 ```toml
@@ -109,6 +123,6 @@ event to tell people apart.
 
 There is no authentication. Anyone who can reach `[server] listen` can read
 everything it serves: the web view, ICS feeds, CalDAV, and `/metrics` (which
-lists calendar and account names). A calendar marked `redact` never stores
-its events' detail, so only busy blocks are exposed for it; everything else is
+lists calendar and account names). A calendar listed in `redact_calendars`
+never stores its events' detail, so only busy blocks are exposed for it; everything else is
 readable in full. Keep the listener on a trusted LAN, and never forward it from the internet. Adding auth is planned.

@@ -58,10 +58,19 @@ person   = "brandon"
 provider = "graph"
 name     = "Work Outlook"
 # Run: concordiad auth graph --account "Work Outlook"
+# Calendars listed here (by display name or remote id) are reduced to busy
+# blocks at ingest: their titles, locations, descriptions and attendees are
+# never written to the database. "concordiad auth" prints each calendar's
+# remote id and name. Takes effect at the next daemon start; turning it on
+# scrubs detail already stored, turning it off restores it at the next sync.
+redact_calendars = ["Calendar"]
 
+# A rule with action = "redact" only changes what is served; the stored event
+# keeps its detail. Use redact_calendars above to keep detail off disk.
 [[rule]]
-match_calendar = "Work"
-action         = "redact"
+match_calendar = "Calendar"
+action         = "tag"
+tag            = "work"
 
 [[rule]]
 match_title = "(?i)soccer|practice"

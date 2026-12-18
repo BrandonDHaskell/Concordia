@@ -296,10 +296,12 @@ M0 through M2 is the useful core. M5 is where it stops being a demo.
 
 ## 8. Open decisions
 
-- **Redaction policy per calendar.** Whether a work calendar is ingested in
-  full or reduced to busy blocks at normalize time. Redacting at ingest means
-  the detail never lands on `tranquility`, which is a much easier conversation
-  with the household than "stored but filtered."
+- **Redaction policy per calendar.** Decided: per calendar, at ingest. An
+  account's `redact_calendars` lists calendars reduced to busy blocks at
+  normalize time, so the detail never lands on `tranquility`, which is a much
+  easier conversation with the household than "stored but filtered." Turning
+  it on scrubs what is already stored. The rule action `redact` stays as a
+  display-only filter.
 - **Credential storage.** 0600 file under `StateDirectory` is the pragmatic
   answer for a single-host LAN service. systemd credentials with an encrypted
   blob is tidier. Decide before M2, since it shapes the `auth` package.
