@@ -14,7 +14,9 @@ import (
 	"fmt"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/emersion/go-ical"
@@ -53,6 +55,22 @@ type Backend struct {
 	windowFwd   time.Duration
 	prefix      string
 	now         func() time.Time
+
+	mu    sync.Mutex
+	cache map[string]*snapshot // collection slug -> its last built objects
+}
+
+// snapshotTTL bounds how long a collection's objects are reused while
+// change_seq stays put. The query window moves with the clock, so without it a
+// quiet household would keep serving yesterday's window edges.
+const snapshotTTL = 10 * time.Minute
+
+// snapshot is one collection's encoded objects, built for a change_seq value.
+type snapshot struct {
+	seq    int64
+	built  time.Time
+	objs   []caldav.CalendarObject
+	byName map[string]int // resource name ("<uid>.ics") -> index in objs
 }
 
 // Options configures a Backend.
@@ -82,6 +100,7 @@ func New(st *store.Store, o Options) *Backend {
 		windowFwd:  o.WindowFwd,
 		prefix:     strings.TrimSuffix(o.Prefix, "/"),
 		now:        now,
+		cache:      make(map[string]*snapshot),
 	}
 	for _, p := range o.People {
 		b.collections = append(b.collections, collection{
@@ -172,16 +191,16 @@ func (b *Backend) GetCalendarObject(ctx context.Context, urlPath string, _ *cald
 	if c == nil || !strings.HasSuffix(resource, ".ics") {
 		return nil, webdav.NewHTTPError(http.StatusNotFound, fmt.Errorf("davd: no object at %s", urlPath))
 	}
-	objs, err := b.objectsIn(ctx, c)
+	snap, err := b.snapshot(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	for i := range objs {
-		if path.Base(objs[i].Path) == resource {
-			return &objs[i], nil
-		}
+	i, ok := snap.byName[resource]
+	if !ok {
+		return nil, webdav.NewHTTPError(http.StatusNotFound, fmt.Errorf("davd: no object %s", resource))
 	}
-	return nil, webdav.NewHTTPError(http.StatusNotFound, fmt.Errorf("davd: no object %s", resource))
+	obj := snap.objs[i]
+	return &obj, nil
 }
 
 func (b *Backend) objects(ctx context.Context, urlPath string) ([]caldav.CalendarObject, error) {
@@ -192,8 +211,50 @@ func (b *Backend) objects(ctx context.Context, urlPath string) ([]caldav.Calenda
 	return b.objectsIn(ctx, c)
 }
 
+// objectsIn returns a collection's objects. The slice is a copy; the objects'
+// calendar data is shared with the cache, which go-webdav only reads.
 func (b *Backend) objectsIn(ctx context.Context, c *collection) ([]caldav.CalendarObject, error) {
+	snap, err := b.snapshot(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(snap.objs), nil
+}
+
+// snapshot returns the collection's cached objects, rebuilding them when
+// change_seq has moved or the snapshot is older than snapshotTTL. Encoding and
+// hashing every occurrence is the expensive part, and a client that fetches
+// objects one by one (calendar-multiget) would otherwise pay it per object.
+func (b *Backend) snapshot(ctx context.Context, c *collection) (*snapshot, error) {
+	seq, err := b.store.ChangeSeq(ctx)
+	if err != nil {
+		return nil, err
+	}
 	now := b.now()
+
+	b.mu.Lock()
+	snap := b.cache[c.slug]
+	b.mu.Unlock()
+	if snap != nil && snap.seq == seq && now.Sub(snap.built) < snapshotTTL {
+		return snap, nil
+	}
+
+	objs, err := b.buildObjects(ctx, c, now)
+	if err != nil {
+		return nil, err
+	}
+	snap = &snapshot{seq: seq, built: now, objs: objs, byName: make(map[string]int, len(objs))}
+	for i := range objs {
+		snap.byName[path.Base(objs[i].Path)] = i
+	}
+	b.mu.Lock()
+	b.cache[c.slug] = snap
+	b.mu.Unlock()
+	return snap, nil
+}
+
+// buildObjects queries and encodes every occurrence the collection serves.
+func (b *Backend) buildObjects(ctx context.Context, c *collection, now time.Time) ([]caldav.CalendarObject, error) {
 	query := store.OccurrenceQuery{
 		From:  now.Add(-b.windowBack),
 		To:    now.Add(b.windowFwd),

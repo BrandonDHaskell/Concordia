@@ -216,9 +216,13 @@ type CalendarChanges struct {
 // An empty listing disables nothing, since a provider glitch that returns no
 // calendars must not hide a whole account. The redact flag of an existing
 // calendar is left alone; SetCalendarRedact owns it.
+//
+// A disable, re-enable, or rename changes what is served (and the calendar
+// name inside every served event), so it bumps change_seq.
 func (s *Store) ReconcileCalendars(ctx context.Context, accountID int64, listed []model.Calendar) (CalendarChanges, error) {
 	var ch CalendarChanges
 	err := s.WithTx(ctx, func(tx *sql.Tx) error {
+		renamed := false
 		rows, err := tx.QueryContext(ctx, `
 			SELECT id, account_id, remote_id, display_name,
 			       COALESCE(sync_token, ''), COALESCE(last_sync_at, ''),
@@ -257,28 +261,40 @@ func (s *Store) ReconcileCalendars(ctx context.Context, accountID int64, listed 
 				c.DisplayName, old.ID); err != nil {
 				return fmt.Errorf("store: updating calendar %q: %w", c.RemoteID, err)
 			}
+			renamed = renamed || old.DisplayName != c.DisplayName
 			if !old.Enabled {
 				old.DisplayName, old.Enabled = c.DisplayName, true
 				ch.Reenabled = append(ch.Reenabled, old)
 			}
 		}
 
-		if len(listed) == 0 {
-			return nil
+		if len(listed) > 0 {
+			if err := disableUnlisted(ctx, tx, stored, seen, &ch); err != nil {
+				return err
+			}
 		}
-		for _, c := range stored {
-			if seen[c.RemoteID] || !c.Enabled {
-				continue
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE calendars SET enabled = 0 WHERE id = ?`, c.ID); err != nil {
-				return fmt.Errorf("store: disabling calendar %q: %w", c.RemoteID, err)
-			}
-			c.Enabled = false
-			ch.Disabled = append(ch.Disabled, c)
+		if renamed || len(ch.Reenabled) > 0 || len(ch.Disabled) > 0 {
+			return s.BumpChangeSeq(ctx, tx)
 		}
 		return nil
 	})
 	return ch, err
+}
+
+// disableUnlisted disables every enabled stored calendar missing from seen and
+// records it in ch.
+func disableUnlisted(ctx context.Context, tx *sql.Tx, stored []model.Calendar, seen map[string]bool, ch *CalendarChanges) error {
+	for _, c := range stored {
+		if seen[c.RemoteID] || !c.Enabled {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE calendars SET enabled = 0 WHERE id = ?`, c.ID); err != nil {
+			return fmt.Errorf("store: disabling calendar %q: %w", c.RemoteID, err)
+		}
+		c.Enabled = false
+		ch.Disabled = append(ch.Disabled, c)
+	}
+	return nil
 }
 
 // SetAccountsEnabled enables exactly the accounts whose credential_ref is in
@@ -293,6 +309,7 @@ func (s *Store) SetAccountsEnabled(ctx context.Context, refs []string) ([]string
 	}
 	var disabled []string
 	err := s.WithTx(ctx, func(tx *sql.Tx) error {
+		changed := false
 		rows, err := tx.QueryContext(ctx, `SELECT id, credential_ref, enabled FROM accounts`)
 		if err != nil {
 			return fmt.Errorf("store: listing accounts: %w", err)
@@ -331,6 +348,10 @@ func (s *Store) SetAccountsEnabled(ctx context.Context, refs []string) ([]string
 			if !want[a.ref] {
 				disabled = append(disabled, a.ref)
 			}
+			changed = true
+		}
+		if changed {
+			return s.BumpChangeSeq(ctx, tx)
 		}
 		return nil
 	})

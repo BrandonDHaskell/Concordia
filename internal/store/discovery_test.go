@@ -162,3 +162,53 @@ func TestCalendarRedactInTx(t *testing.T) {
 		return nil
 	})
 }
+
+// Disabling, re-enabling or renaming a calendar, or changing which accounts
+// are enabled, changes what is served, so it bumps change_seq for open web
+// views and the CalDAV cache. A no-op reconcile does not.
+func TestEnablementChangesBumpChangeSeq(t *testing.T) {
+	s, ctx := migratedStore(t)
+	primary := calendarFixture(t, ctx, s) // account "gmail", calendar "primary" named "Primary"
+	acct := primary.AccountID
+
+	seq := func() int64 {
+		t.Helper()
+		v, err := s.ChangeSeq(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	steps := []struct {
+		name string
+		do   func() error
+		want int64
+	}{
+		{"unchanged listing", func() error {
+			_, err := s.ReconcileCalendars(ctx, acct, []model.Calendar{{RemoteID: "primary", DisplayName: "Primary"}})
+			return err
+		}, 0},
+		{"rename", func() error {
+			_, err := s.ReconcileCalendars(ctx, acct, []model.Calendar{{RemoteID: "primary", DisplayName: "Home"}})
+			return err
+		}, 1},
+		{"disable primary, add other", func() error {
+			_, err := s.ReconcileCalendars(ctx, acct, []model.Calendar{{RemoteID: "other", DisplayName: "Other"}})
+			return err
+		}, 2},
+		{"repeat", func() error {
+			_, err := s.ReconcileCalendars(ctx, acct, []model.Calendar{{RemoteID: "other", DisplayName: "Other"}})
+			return err
+		}, 2},
+		{"accounts unchanged", func() error { _, err := s.SetAccountsEnabled(ctx, []string{"gmail"}); return err }, 2},
+		{"account removed", func() error { _, err := s.SetAccountsEnabled(ctx, nil); return err }, 3},
+	}
+	for _, st := range steps {
+		if err := st.do(); err != nil {
+			t.Fatalf("%s: %v", st.name, err)
+		}
+		if got := seq(); got != st.want {
+			t.Errorf("after %s: change_seq = %d, want %d", st.name, got, st.want)
+		}
+	}
+}
