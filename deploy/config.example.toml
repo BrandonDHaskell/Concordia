@@ -28,12 +28,13 @@ degraded_after = 5       # consecutive failures before a calendar is logged degr
 rescan         = "5m"    # how often to re-list each account's calendars (new, removed, renamed)
 full_resync    = "24h"   # re-fetch each calendar's whole window (slides it forward)
 
-[[account]]
-person   = "brandon"
-provider = "icloud"
-name     = "iCloud"
-username = "brandon@example.com"
-# app-specific password read from the credential file, not stored here
+# iCloud is not implemented yet, and an icloud account fails at startup. Once
+# it is, an account will look like this:
+# [[account]]
+# person   = "brandon"
+# provider = "icloud"
+# name     = "iCloud"
+# username = "brandon@example.com"
 
 [google]
 # Dev fallback for the downloaded OAuth client secret. In production this comes

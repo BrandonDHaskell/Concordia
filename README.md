@@ -1,8 +1,8 @@
 # Concordia
 
-Read-only household calendar aggregator. Pulls from Google, Microsoft Graph,
-and iCloud CalDAV into one local store; serves filterable CalDAV collections,
-ICS feeds, and a live web view. LAN only.
+Read-only household calendar aggregator. Pulls from Google and Microsoft Graph
+(iCloud CalDAV is planned) into one local store; serves filterable CalDAV
+collections, ICS feeds, and a live web view. LAN only.
 
 See `docs/PROJECT_OUTLINE.md` for the design and `CLAUDE.md` for
 contributor and agent guidance.

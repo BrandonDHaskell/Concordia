@@ -24,7 +24,7 @@ func runAuth(ctx context.Context, args []string, log *slog.Logger) error {
 	}
 	providerKind := args[0]
 	switch providerKind {
-	case config.ProviderGoogle, config.ProviderGraph:
+	case model.ProviderGoogle, model.ProviderGraph:
 	default:
 		return fmt.Errorf("unknown auth provider %q (want google or graph)", providerKind)
 	}

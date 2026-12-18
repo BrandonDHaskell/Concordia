@@ -15,10 +15,9 @@ window_back = "60d"
 window_fwd  = "400d"
 
 [[account]]
-person   = "brandon"
-provider = "icloud"
-name     = "iCloud"
-username = "brandon@example.com"
+person   = "kim"
+provider = "google"
+name     = "Kim Gmail"
 
 [[account]]
 person   = "brandon"
@@ -142,12 +141,53 @@ provider = "yahoo"
 name     = "Yahoo"`,
 		},
 		{
-			name: "icloud without username",
+			name: "icloud not implemented",
 			body: serverOK + `
 [[account]]
 person   = "a"
 provider = "icloud"
-name     = "iCloud"`,
+name     = "iCloud"
+username = "a@example.com"`,
+		},
+		{
+			name: "invalid match_calendar regexp",
+			body: serverOK + `
+[[rule]]
+match_calendar = "Work("
+action         = "tag"
+tag            = "work"`,
+		},
+		{
+			name: "people sharing a feed name",
+			body: serverOK + `
+[[account]]
+person   = "Mary Ann"
+provider = "google"
+name     = "One"
+
+[[account]]
+person   = "mary-ann"
+provider = "google"
+name     = "Two"`,
+		},
+		{
+			name: "views sharing a feed name",
+			body: serverOK + `
+[[view]]
+name      = "No Work"
+predicate = "not tag:work"
+
+[[view]]
+name      = "no-work"
+predicate = "not tag:work"`,
+		},
+		{
+			name: "person with no usable feed name",
+			body: serverOK + `
+[[account]]
+person   = "日本"
+provider = "google"
+name     = "Gmail"`,
 		},
 		{
 			name: "colliding credential refs",

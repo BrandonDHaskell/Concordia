@@ -10,6 +10,7 @@ import (
 
 	"github.com/bhaskell/Concordia/internal/auth"
 	"github.com/bhaskell/Concordia/internal/config"
+	"github.com/bhaskell/Concordia/internal/model"
 	"github.com/bhaskell/Concordia/internal/provider"
 	googleprov "github.com/bhaskell/Concordia/internal/provider/google"
 	graphprov "github.com/bhaskell/Concordia/internal/provider/graph"
@@ -41,9 +42,9 @@ func oauthConfigFor(cfg *config.Config, acct config.Account) (*oauth2.Config, er
 
 func oauthConfigForKind(cfg *config.Config, providerKind string) (*oauth2.Config, error) {
 	switch providerKind {
-	case config.ProviderGoogle:
+	case model.ProviderGoogle:
 		return loadGoogleOAuthConfig(cfg)
-	case config.ProviderGraph:
+	case model.ProviderGraph:
 		if cfg.Graph.ClientID == "" {
 			return nil, fmt.Errorf("[graph] client_id is not set")
 		}
@@ -74,9 +75,9 @@ func buildProviderFor(ctx context.Context, cfg *config.Config, tokStore *auth.Fi
 	wb, wf := cfg.Server.WindowBack.Duration(), cfg.Server.WindowFwd.Duration()
 
 	switch providerKind {
-	case config.ProviderGoogle:
+	case model.ProviderGoogle:
 		return googleprov.New(ctx, client, wb, wf)
-	case config.ProviderGraph:
+	case model.ProviderGraph:
 		return graphprov.New(client, wb, wf), nil
 	default:
 		return nil, fmt.Errorf("no provider implementation for %q", providerKind)

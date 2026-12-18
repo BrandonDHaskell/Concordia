@@ -52,7 +52,6 @@ copied to.
    - `database`: `/var/lib/concordia/concordia.db`.
    - Delete the `[google] credential_file` line: in production the client
      secret comes from the systemd credential.
-   - Delete any `provider = "icloud"` account: iCloud is not implemented yet.
    - Set the real accounts, rules, views and `timezone`.
 
    The config holds no secrets (the Graph client id is public), so it is

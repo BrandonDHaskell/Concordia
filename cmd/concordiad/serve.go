@@ -7,6 +7,7 @@ import (
 	"github.com/bhaskell/Concordia/internal/config"
 	"github.com/bhaskell/Concordia/internal/davd"
 	"github.com/bhaskell/Concordia/internal/httpd"
+	"github.com/bhaskell/Concordia/internal/slug"
 	"github.com/bhaskell/Concordia/internal/store"
 )
 
@@ -25,11 +26,11 @@ func buildServer(cfg *config.Config, st *store.Store, log *slog.Logger, metrics 
 	davViews := make([]davd.View, len(parsed))
 	feeds := []httpd.Feed{{Slug: "all", Name: "Household"}}
 	for _, p := range people {
-		feeds = append(feeds, httpd.Feed{Slug: "p-" + davd.Slug(p), Name: p, Owner: p})
+		feeds = append(feeds, httpd.Feed{Slug: slug.Person(p), Name: p, Owner: p})
 	}
 	for i, v := range parsed {
 		davViews[i] = davd.View{Name: v.Name, Predicate: v.Predicate}
-		feeds = append(feeds, httpd.Feed{Slug: "v-" + davd.Slug(v.Name), Name: v.Name, Predicate: v.Predicate})
+		feeds = append(feeds, httpd.Feed{Slug: slug.View(v.Name), Name: v.Name, Predicate: v.Predicate})
 	}
 
 	backend := davd.New(st, davd.Options{
