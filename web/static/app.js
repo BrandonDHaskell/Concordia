@@ -5,7 +5,10 @@
 
   var es = new EventSource("/events");
   es.addEventListener("change", function () {
-    var here = location.pathname + location.search;
+    // Fetch the /view fragment, not the current page: "/" returns the whole
+    // layout, and swapping that into #view nests the page and re-runs its
+    // scripts, opening one more EventSource on every change.
+    var here = "/view" + location.search;
     if (window.htmx) {
       htmx.ajax("GET", here, { target: "#view", swap: "innerHTML" });
     } else {
