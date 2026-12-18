@@ -5,10 +5,11 @@ Guidance for Claude Code working in this repository.
 ## What this is
 
 Concordia is a read-only household calendar aggregator. It pulls events from
-Google Calendar, Microsoft Graph, and iCloud CalDAV, normalizes them into one
-SQLite store, and serves them back as filterable CalDAV collections, ICS feeds,
-and a live web view. It runs as a single systemd service on a LAN host named
-`tranquility`. See `docs/PROJECT_OUTLINE.md` for the full design.
+Google Calendar and Microsoft Graph (iCloud CalDAV is planned, not yet
+implemented), normalizes them into one SQLite store, and serves them back as
+filterable CalDAV collections, ICS feeds, and a live web view. It runs as a
+single systemd service on a LAN host named `tranquility`. See
+`docs/PROJECT_OUTLINE.md` for the full design.
 
 ## Hard invariants
 
@@ -23,32 +24,45 @@ Violating any of these is a bug regardless of what a task description says.
 
 2. **No public ingress.** No webhook receivers, no ACME, no code that expects
    to be reachable from the internet. Google watch channels and Graph
-   subscriptions are explicitly rejected designs. Delta polling only.
+   subscriptions are explicitly rejected designs. Delta polling only, plus a
+   periodic calendar listing for discovery.
 
 3. **No Node.js.** Not in the build, not at runtime, not as a dev dependency.
    No npm, no bundler, no PostCSS. Frontend assets are vendored files in
    `web/static/` and Go `html/template`. htmx is a single committed JS file.
 
-4. **UTC in storage, tzid retained.** Timed events store UTC in `start_utc`
-   and `end_utc`, and keep the original `tzid`. Never drop the tzid, it is
-   required for DST-correct re-expansion.
+4. **UTC in storage, tzid retained.** Occurrences store UTC in `start_utc`
+   and `end_utc`; events keep their original `tzid` alongside `dtstart`. Never
+   drop the tzid of an event the expander re-expands, it is required for
+   DST-correct expansion. The one exception is Graph: `calendarView` expands
+   server-side and is requested in UTC, so Graph events are stored as single
+   instances with tzid `UTC` and never re-expanded.
 
 5. **All-day events are dates, not instants.** Store them as floating dates
    with `is_all_day = 1`. Never convert an all-day event to UTC midnight, and
    never render one by formatting a UTC timestamp in local time.
 
-6. **`occurrences` is derived state.** Only `internal/expand` writes to it.
-   It must be safe to `DELETE FROM occurrences` and rebuild from `events`. No
-   user-facing state, no tags applied outside the rules pass, no manual edits.
+6. **`occurrences` is derived state.** Only the sync pass builds it:
+   `internal/syncer` expands touched series with `internal/expand` (pure, no
+   IO), applies the rules pass, and writes through
+   `store.ReplaceOccurrences`. Deleting occurrence rows (a tombstone, a
+   redaction scrub) is always allowed, and it must be safe to
+   `DELETE FROM occurrences` and rebuild from `events`. No user-facing state,
+   no tags applied outside the rules pass, no manual edits.
 
 7. **Credentials never reach logs, the web view, or ICS output.** No token, no
    app-specific password, no refresh token in any log line at any level,
    including errors. Redact before logging.
 
-8. **Redaction happens at normalize.** For a calendar marked `redact`, the
-   summary, location, description, and attendees are dropped before the event
-   is written to SQLite. The plaintext never touches disk. Do not implement
-   redaction as a filter on the way out.
+8. **Redaction happens at normalize.** For a calendar marked `redact` (set
+   from an account's `redact_calendars` in config), the summary, location,
+   description, and attendees are dropped before the event is written to
+   SQLite. The plaintext never touches disk. Do not implement redaction as a
+   filter on the way out. Only `store.SetCalendarRedact` changes the flag,
+   and turning it on scrubs what is already stored. The sync transaction
+   re-reads the flag before writing, so a sync that started before the flag
+   changed writes nothing. A rule with `action = "redact"` is a display-only
+   filter and does not satisfy this invariant.
 
 9. **Sync tokens persist in the same transaction as the data they describe.**
    Otherwise a crash between the two silently loses events forever.
@@ -58,15 +72,27 @@ Violating any of these is a bug regardless of what a task description says.
 Dependencies flow one direction. Do not import upward.
 
 ```
-cmd → httpd/davd → views → rules → expand → normalize → provider → store/model
+cmd/concordiad                       wiring only: config, providers, servers
+ ├─ serving:  httpd, davd ──> views, icsout ──> store ──> model
+ ├─ syncing:  syncer ──> expand, rules, normalize ──> provider ──> model
+ │                  └──> store
+ └─ setup:    config ──> rules, views, slug, model;  auth;  metrics
 ```
 
+- Leaves import nothing from the project except `model`: `expand`,
+  `icsout`, `rules`, `views`, `slug`, `auth`, `metrics`. `model` imports
+  nothing from the project at all.
+- The serving side never imports `syncer`, `normalize`, or `provider`, and
+  the syncing side never imports `httpd` or `davd`. They meet only in the
+  store; `change_seq` is how a sync tells the serving side to refresh.
 - `internal/provider/*` is the only place that knows about `syncToken`,
   `deltaLink`, `sync-collection`, OAuth, or provider HTTP shapes. Provider
   vocabulary must not leak past `normalize`.
-- `internal/model` imports nothing from the rest of the project.
 - `internal/store` returns model types, never provider types, never raw SQL
   rows.
+- Served names (feed slugs, CalDAV collections, credential refs) are built
+  only through `internal/slug`, so the name config validates is the name
+  that is served.
 
 ## Provider notes and traps
 
@@ -80,11 +106,13 @@ cmd → httpd/davd → views → rules → expand → normalize → provider →
   the requested range. Prefer the expanded form and skip the local expander
   for Graph rather than translating the recurrence object. Graph throttles per
   mailbox, honor `Retry-After` exactly.
-- **iCloud.** CalDAV over `caldav.icloud.com` with an app-specific password.
-  `sync-collection` REPORT for deltas. On a `valid-sync-token` precondition
-  failure, do a full `calendar-query`. iCloud VTIMEZONE definitions are
-  sometimes non-standard, so parse defensively and fall back to the IANA zone
-  by tzid name.
+- **iCloud.** Not implemented yet; config rejects `provider = "icloud"` at
+  startup. When it is built: CalDAV over `caldav.icloud.com` with an
+  app-specific password, `sync-collection` REPORT for deltas, and a full
+  `calendar-query` on a `valid-sync-token` precondition failure. iCloud
+  VTIMEZONE definitions are sometimes non-standard, so parse defensively and
+  fall back to the IANA zone by tzid name (the expander already falls back to
+  the series zone for an EXDATE TZID it cannot load).
 
 ## Expansion rules
 
@@ -108,6 +136,7 @@ Cases that must stay covered:
 ## Testing
 
 - Table-driven tests. Golden iCalendar files in `testdata/ics/`.
+- A bug fix comes with a test that fails without the fix.
 - Provider tests use recorded HTTP fixtures in `testdata/fixtures/`. No live
   network calls in tests, ever. `go test ./...` must pass with no credentials
   configured and no network.
@@ -126,7 +155,16 @@ Cases that must stay covered:
   a migration that has been applied on `tranquility`, add a new one.
 - Config is TOML, loaded once at startup, validated eagerly. A malformed
   config fails at boot rather than at first sync.
-- SQLite in WAL mode, `busy_timeout` set, foreign keys on.
+- SQLite in WAL mode, `busy_timeout` set, foreign keys on, `secure_delete`
+  on, and transactions opened `BEGIN IMMEDIATE` (`_txlock=immediate`), since
+  every calendar's goroutine runs read-then-write transactions. `WithTx` is
+  for writes only.
+- Anything that changes what is served bumps `change_seq` in the same
+  transaction: sync writes, tombstones, a redaction scrub, calendar or
+  account enable/disable, calendar renames. The SSE watcher and the CalDAV
+  object cache both key off it.
+- One malformed event must not stop its calendar. Skip it, log it with
+  `calendar_id`, count it in `Result.Skipped`, and let the token advance.
 
 ## Commands
 
