@@ -214,3 +214,72 @@ func TestWritesRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestSameEventOnTwoCalendarsIsTwoResources covers an invitation between two
+// calendars of one person: one iCalendar UID, two copies. Each must be its own
+// resource, and a "/" in the provider UID must not break the resource path.
+func TestSameEventOnTwoCalendarsIsTwoResources(t *testing.T) {
+	b, st := seededBackend(t)
+	ctx := context.Background()
+
+	acct, _ := st.UpsertAccount(ctx, model.Account{
+		Person: "brandon", Provider: model.ProviderGraph,
+		DisplayName: "Outlook", CredentialRef: "outlook", Enabled: true,
+	})
+	start := fixedNow().AddDate(0, 0, 4)
+	for _, remote := range []string{"cal-a", "cal-b"} {
+		cal, err := st.UpsertCalendar(ctx, model.Calendar{AccountID: acct.ID, RemoteID: remote, DisplayName: remote, Enabled: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = st.WithTx(ctx, func(tx *sql.Tx) error {
+			id, err := st.UpsertEvent(ctx, tx, model.Event{
+				CalendarID: cal.ID, RemoteID: "AAMk/shared=", UID: "AAMk/shared=",
+				Status: model.StatusConfirmed, Start: start, End: start.Add(time.Hour),
+			})
+			if err != nil {
+				return err
+			}
+			return st.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{
+				EventID: id, Owner: "brandon", Summary: "Planning " + remote,
+				Start: start, End: start.Add(time.Hour),
+			}})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	c, _ := newClient(t, b)
+	objs, err := c.QueryCalendar(ctx, "/dav/principal/cal/p-brandon/", &caldav.CalendarQuery{
+		CompFilter:  caldav.CompFilter{Name: ical.CompCalendar, Comps: []caldav.CompFilter{{Name: ical.CompEvent}}},
+		CompRequest: caldav.CalendarCompRequest{Name: ical.CompCalendar, AllProps: true},
+	})
+	if err != nil {
+		t.Fatalf("query: %v", err)
+	}
+
+	paths := map[string]string{} // path -> summary
+	for _, o := range objs {
+		ev := o.Data.Events()[0]
+		summary, _ := ev.Props.Text(ical.PropSummary)
+		if strings.HasPrefix(summary, "Planning ") {
+			if prev, dup := paths[o.Path]; dup {
+				t.Fatalf("%q and %q share path %s", prev, summary, o.Path)
+			}
+			paths[o.Path] = summary
+		}
+	}
+	if len(paths) != 2 {
+		t.Fatalf("got %d Planning resources, want 2: %v", len(paths), paths)
+	}
+	for path, summary := range paths {
+		one, err := c.GetCalendarObject(ctx, path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		if got, _ := one.Data.Events()[0].Props.Text(ical.PropSummary); got != summary {
+			t.Errorf("GET %s returned %q, want %q", path, got, summary)
+		}
+	}
+}

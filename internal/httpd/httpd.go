@@ -198,7 +198,7 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 			newest = row.LastModified
 		}
 		occs = append(occs, icsout.Occurrence{
-			UID:          icsout.OccurrenceUID(row.EventUID, row.Start),
+			UID:          icsout.OccurrenceUID(row.CalendarID, row.EventUID, row.Start),
 			Owner:        row.Owner,
 			CalendarName: row.CalendarName,
 			Summary:      row.Summary,
