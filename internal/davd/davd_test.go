@@ -283,3 +283,71 @@ func TestSameEventOnTwoCalendarsIsTwoResources(t *testing.T) {
 		}
 	}
 }
+
+// TestSnapshotFollowsChangeSeqAndTTL checks the object cache: unchanged
+// change_seq reuses the built objects, a bump rebuilds them, and so does age,
+// since the query window moves with the clock.
+func TestSnapshotFollowsChangeSeqAndTTL(t *testing.T) {
+	b, st := seededBackend(t)
+	ctx := context.Background()
+	now := fixedNow()
+	b.now = func() time.Time { return now }
+	coll := b.bySlug["p-brandon"]
+
+	count := func() int {
+		t.Helper()
+		objs, err := b.objectsIn(ctx, coll)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(objs)
+	}
+	base := count()
+
+	// Write an occurrence without bumping change_seq: the cache is reused.
+	acct, _ := st.UpsertAccount(ctx, model.Account{Person: "brandon", Provider: model.ProviderGoogle, DisplayName: "Gmail", CredentialRef: "gmail", Enabled: true})
+	cal, _ := st.UpsertCalendar(ctx, model.Calendar{AccountID: acct.ID, RemoteID: "w", DisplayName: "Work", Enabled: true})
+	start := now.AddDate(0, 0, 6)
+	write := func(bump bool) {
+		t.Helper()
+		err := st.WithTx(ctx, func(tx *sql.Tx) error {
+			id, err := st.UpsertEvent(ctx, tx, model.Event{CalendarID: cal.ID, RemoteID: "late", UID: "late@x", Start: start, End: start.Add(time.Hour)})
+			if err != nil {
+				return err
+			}
+			if err := st.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{EventID: id, Owner: "brandon", Summary: "Late", Start: start, End: start.Add(time.Hour)}}); err != nil {
+				return err
+			}
+			if bump {
+				return st.BumpChangeSeq(ctx, tx)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(false)
+	if got := count(); got != base {
+		t.Errorf("without a bump: %d objects, want the cached %d", got, base)
+	}
+
+	// The TTL alone forces a rebuild.
+	now = now.Add(snapshotTTL + time.Second)
+	if got := count(); got != base+1 {
+		t.Errorf("after the TTL: %d objects, want %d", got, base+1)
+	}
+
+	// A bump forces a rebuild well inside the TTL, and single-object GETs
+	// come from the same snapshot.
+	before := b.cache[coll.slug]
+	write(true)
+	if count(); b.cache[coll.slug] == before {
+		t.Error("a change_seq bump did not rebuild the snapshot")
+	}
+	for name := range b.cache[coll.slug].byName {
+		if _, err := b.GetCalendarObject(ctx, b.collectionPath(coll.slug)+name, nil); err != nil {
+			t.Errorf("GET %s: %v", name, err)
+		}
+	}
+}
