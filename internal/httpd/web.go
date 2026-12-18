@@ -161,6 +161,7 @@ func (s *Server) renderWeb(w http.ResponseWriter, r *http.Request, tmpl string) 
 	rows, err := s.cfg.Store.Occurrences(r.Context(), store.OccurrenceQuery{
 		From:  from,
 		To:    to,
+		Loc:   loc,
 		Owner: f.Owner,
 	})
 	if err != nil {
@@ -188,6 +189,8 @@ func (s *Server) renderWeb(w http.ResponseWriter, r *http.Request, tmpl string) 
 		}
 		shown = append(shown, row)
 	}
+
+	sortForDisplay(shown, loc)
 
 	degraded, err := s.cfg.Store.FailingCalendars(r.Context())
 	if err != nil {
@@ -269,7 +272,7 @@ func (s *Server) people() []string {
 }
 
 // groupByDayColumns lays each day out as one column per person. rows must be
-// start-sorted; conflict is keyed by index into rows.
+// in sortForDisplay order; conflict is keyed by index into rows.
 func groupByDayColumns(rows []store.OccurrenceRow, conflict map[int]bool, people []string, loc *time.Location, now time.Time) []dayColumns {
 	today := dateKey(now)
 	tomorrow := dateKey(now.AddDate(0, 0, 1))
@@ -283,7 +286,7 @@ func groupByDayColumns(rows []store.OccurrenceRow, conflict map[int]bool, people
 	var cur *dayColumns
 	var curKey string
 	for i, row := range rows {
-		local := row.Start.In(loc)
+		local := displayDay(row, loc)
 		key := dateKey(local)
 		if cur == nil || key != curKey {
 			label := local.Format("Mon Jan 2")
@@ -330,7 +333,7 @@ func groupByDay(rows []store.OccurrenceRow, conflict map[int]bool, loc *time.Loc
 	var cur *dayGroup
 	var curKey string
 	for i, row := range rows {
-		local := row.Start.In(loc)
+		local := displayDay(row, loc)
 		key := dateKey(local)
 		if cur == nil || key != curKey {
 			label := local.Format("Mon Jan 2")
@@ -361,8 +364,38 @@ func groupByDay(rows []store.OccurrenceRow, conflict map[int]bool, loc *time.Loc
 	return days
 }
 
+// displayDay returns the day row is shown under, as midnight in loc. An all-day
+// row keeps its stored calendar date: converting that midnight-UTC value into a
+// zone west of UTC would land it on the previous day (invariant 5).
+func displayDay(row store.OccurrenceRow, loc *time.Location) time.Time {
+	if row.AllDay {
+		y, m, d := row.Start.UTC().Date()
+		return time.Date(y, m, d, 0, 0, 0, 0, loc)
+	}
+	y, m, d := row.Start.In(loc).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, loc)
+}
+
+// sortForDisplay orders rows by display day, all-day rows first within a day,
+// then by start. The store's start_utc order is not enough: it puts a bare date
+// ahead of every instant on the same UTC date, which in a non-UTC zone splits a
+// local day into several groups. Timed rows stay in start order, which
+// markConflicts relies on.
+func sortForDisplay(rows []store.OccurrenceRow, loc *time.Location) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		di, dj := displayDay(rows[i], loc), displayDay(rows[j], loc)
+		if !di.Equal(dj) {
+			return di.Before(dj)
+		}
+		if rows[i].AllDay != rows[j].AllDay {
+			return rows[i].AllDay
+		}
+		return rows[i].Start.Before(rows[j].Start)
+	})
+}
+
 // markConflicts returns the indices of timed occurrences that overlap at least
-// one other. rows must be sorted by start. All-day events do not participate.
+// one other. Timed rows must be in start order. All-day events do not participate.
 func markConflicts(rows []store.OccurrenceRow) map[int]bool {
 	conflict := make(map[int]bool)
 	var active []int // indices whose End is still ahead of the current start
