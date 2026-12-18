@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -112,5 +115,37 @@ func TestForeignKeysEnforced(t *testing.T) {
 		`INSERT INTO calendars (account_id, remote_id, display_name) VALUES (999, 'r', 'd')`)
 	if err == nil {
 		t.Fatal("insert with dangling account_id succeeded, foreign keys not enforced")
+	}
+}
+
+// Every calendar's goroutine runs a read-then-write transaction. Deferred
+// transactions fail those with SQLITE_BUSY whenever another writer commits
+// between the read and the write; immediate ones wait their turn.
+func TestConcurrentReadThenWriteTransactions(t *testing.T) {
+	s, ctx := migratedStore(t)
+	var wg sync.WaitGroup
+	errs := make(chan error, 8*25)
+	for g := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range 25 {
+				errs <- s.WithTx(ctx, func(tx *sql.Tx) error {
+					var n int
+					if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM views`).Scan(&n); err != nil {
+						return err
+					}
+					_, err := tx.ExecContext(ctx, `INSERT INTO views (name, predicate_json) VALUES (?, '')`, fmt.Sprintf("v%d-%d", g, i))
+					return err
+				})
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("transaction failed: %v", err)
+		}
 	}
 }

@@ -40,7 +40,13 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		"&_pragma=synchronous(NORMAL)" +
 		// Zero freed pages so text scrubbed by SetCalendarRedact does not
 		// linger in the file.
-		"&_pragma=secure_delete(ON)"
+		"&_pragma=secure_delete(ON)" +
+		// BEGIN IMMEDIATE: a transaction takes the write lock up front, and
+		// busy_timeout applies while it waits. A deferred transaction that
+		// reads and then writes fails at once with SQLITE_BUSY when another
+		// connection committed in between, and every calendar's goroutine
+		// writes. WithTx is only used for writes, so nothing is lost.
+		"&_txlock=immediate"
 
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
