@@ -102,6 +102,26 @@ func (s *Store) TombstoneEvent(ctx context.Context, tx *sql.Tx, calendarID int64
 	return uid, nil
 }
 
+// PurgeTombstones deletes a calendar's tombstoned events whose deleted_at is
+// before cutoff, and returns how many went. A tombstone only matters while a
+// delta might still mention its event; the expander already ignores it, and an
+// event that comes back is simply inserted again. Purging also drops the raw
+// payload the tombstone still carried. Must run in the sync transaction.
+func (s *Store) PurgeTombstones(ctx context.Context, tx *sql.Tx, calendarID int64, cutoff time.Time) (int, error) {
+	res, err := tx.ExecContext(ctx, `
+		DELETE FROM events
+		WHERE calendar_id = ? AND deleted_at IS NOT NULL AND deleted_at < ?`,
+		calendarID, cutoff.UTC().Format(timeLayout))
+	if err != nil {
+		return 0, fmt.Errorf("store: purging tombstones of calendar %d: %w", calendarID, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: counting purged tombstones of calendar %d: %w", calendarID, err)
+	}
+	return int(n), nil
+}
+
 // LiveEvents returns id and remote_id for every non-deleted event in a
 // calendar. Used to reconcile a full resync.
 func (s *Store) LiveEvents(ctx context.Context, tx *sql.Tx, calendarID int64) (map[string]int64, error) {
