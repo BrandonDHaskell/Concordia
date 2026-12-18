@@ -132,7 +132,8 @@ func TestSetCalendarErrorKeepsToken(t *testing.T) {
 	cal, _ := s.UpsertCalendar(ctx, model.Calendar{
 		AccountID: acct.ID, RemoteID: "primary", DisplayName: "P", Enabled: true,
 	})
-	setSyncToken(t, ctx, s, cal.ID, "tok-abc", time.Now())
+	succeeded := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	setSyncToken(t, ctx, s, cal.ID, "tok-abc", succeeded)
 
 	if err := s.SetCalendarError(ctx, cal.ID, "410 gone"); err != nil {
 		t.Fatalf("SetCalendarError: %v", err)
@@ -144,6 +145,9 @@ func TestSetCalendarErrorKeepsToken(t *testing.T) {
 	}
 	if cals[0].SyncToken != "tok-abc" {
 		t.Errorf("SyncToken = %q, want it preserved", cals[0].SyncToken)
+	}
+	if !cals[0].LastSyncAt.Equal(succeeded) {
+		t.Errorf("LastSyncAt = %v, want the last success %v", cals[0].LastSyncAt, succeeded)
 	}
 
 	// A subsequent success clears the error.

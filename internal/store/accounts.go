@@ -412,11 +412,12 @@ func (s *Store) SetSyncToken(ctx context.Context, tx *sql.Tx, calID int64, token
 }
 
 // SetCalendarError records that a calendar's last sync failed. The sync token
-// is left in place so the next attempt resumes from the same cursor.
+// is left in place so the next attempt resumes from the same cursor, and
+// last_sync_at is left alone: it is the time of the last successful sync, which
+// is what a degraded calendar needs to show. Attempt times are in /metrics.
 func (s *Store) SetCalendarError(ctx context.Context, calID int64, msg string) error {
 	_, err := s.db.ExecContext(ctx, `
-		UPDATE calendars SET last_error = ?, last_sync_at = ? WHERE id = ?`,
-		msg, time.Now().UTC().Format(timeLayout), calID)
+		UPDATE calendars SET last_error = ? WHERE id = ?`, msg, calID)
 	if err != nil {
 		return fmt.Errorf("store: set error for calendar %d: %w", calID, err)
 	}
