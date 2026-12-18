@@ -220,6 +220,10 @@ func (s *Store) SetCalendarRedact(ctx context.Context, calID int64, on bool) (bo
 				WHERE event_id IN (SELECT id FROM events WHERE calendar_id = ?)`, calID); err != nil {
 				return fmt.Errorf("store: clearing occurrences of calendar %d: %w", calID, err)
 			}
+			// Open web views still show the old detail; tell them to refresh.
+			if err := s.BumpChangeSeq(ctx, tx); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE calendars SET redact = ?, sync_token = NULL WHERE id = ?`,
