@@ -286,6 +286,7 @@ appears after its first sync attempt.
 | `concordia_events_changed_total` | counter | Events written by successful syncs |
 | `concordia_events_deleted_total` | counter | Events tombstoned by successful syncs |
 | `concordia_occurrences_rebuilt_total` | counter | Occurrences rebuilt by successful syncs |
+| `concordia_events_skipped_total` | counter | Events that failed to normalize and series that failed to expand; the rest of the sync still lands |
 
 ### Per account
 
@@ -319,6 +320,9 @@ do not count.
   [Check that backups are running](#check-that-backups-are-running).
 - `concordia_throttle_hold_seconds_total` growing fast: a provider is
   throttling the account, and syncs for it are paused accordingly.
+- `concordia_events_skipped_total` above 0: an event could not be parsed or
+  expanded and is missing from that calendar while the rest syncs normally.
+  `journalctl -u concordiad | grep skipping` names it by remote id or UID.
 
 Labels never carry tokens, URLs or error text. Counters reset when the daemon
 restarts.
