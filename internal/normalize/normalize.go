@@ -16,9 +16,8 @@ import (
 	"github.com/bhaskell/Concordia/internal/provider"
 )
 
-// RedactedSummary is what a redacted event's summary becomes: a busy block with
-// its time intact but no detail.
-const RedactedSummary = "Busy"
+// RedactedSummary is what a redacted event's summary becomes.
+const RedactedSummary = model.RedactedSummary
 
 // Event normalizes one raw event from the named provider.
 func Event(providerKind string, raw provider.RawEvent, cal model.Calendar) (model.Event, error) {

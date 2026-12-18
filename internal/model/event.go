@@ -9,6 +9,10 @@ const (
 	StatusCancelled = "cancelled"
 )
 
+// RedactedSummary replaces the summary of a redacted event or occurrence: a
+// busy block with its time intact and no detail.
+const RedactedSummary = "Busy"
+
 // Event is a normalized calendar event: one master, or one RECURRENCE-ID
 // override. It is provider-agnostic; internal/normalize produces it and
 // internal/expand consumes it.
