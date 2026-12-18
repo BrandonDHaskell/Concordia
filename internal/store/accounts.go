@@ -184,6 +184,21 @@ func (s *Store) EnabledAccounts(ctx context.Context) (map[int64]model.Account, e
 	return out, rows.Err()
 }
 
+// CalendarRedact reads a calendar's redact flag inside tx. The sync path checks
+// it in its own transaction, so a flag turned on after the sync started (and
+// its stored detail scrubbed) is seen before plaintext is written.
+func (s *Store) CalendarRedact(ctx context.Context, tx *sql.Tx, calID int64) (bool, error) {
+	var redact int
+	err := tx.QueryRowContext(ctx, `SELECT redact FROM calendars WHERE id = ?`, calID).Scan(&redact)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("store: calendar %d: %w", calID, ErrNotFound)
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: reading redact for calendar %d: %w", calID, err)
+	}
+	return redact != 0, nil
+}
+
 // SetCalendarRedact sets a calendar's redact flag and reports whether it
 // changed. Normalize redacts new events for a flagged calendar (invariant 8),
 // but events stored before the flag was set still hold their detail, so

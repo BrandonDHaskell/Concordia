@@ -181,6 +181,13 @@ func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerCon
 			if ctx.Err() != nil {
 				return
 			}
+			if errors.Is(err, ErrRedactionChanged) {
+				// Not a failure: the calendar changed under the sync. Retry
+				// soon with the calendar reloaded.
+				log.Info("calendar redaction changed during sync, retrying")
+				delay = jitter(cfg.Jitter)
+				continue
+			}
 			failures++
 			report.Failures = failures
 			report.Degraded = failures >= cfg.DegradedAfter
