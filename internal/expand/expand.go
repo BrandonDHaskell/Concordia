@@ -21,10 +21,24 @@ const maxInstances = 20000
 
 const icalDate = "20060102"
 
+// SeriesError reports a series (all events sharing a UID) that could not be
+// expanded, such as one with an unparseable RRULE. Expand skips it and goes on
+// with the rest, so it produces no occurrences.
+type SeriesError struct {
+	UID string
+	Err error
+}
+
+func (e SeriesError) Error() string { return fmt.Sprintf("expand %s: %v", e.UID, e.Err) }
+func (e SeriesError) Unwrap() error { return e.Err }
+
 // Expand materializes every event in events into occurrences within w, owned by
 // owner. Events are grouped by UID so a recurring master and its overrides
 // resolve together. Tombstoned events are skipped.
-func Expand(events []model.Event, w model.Window, owner string) ([]model.Occurrence, error) {
+//
+// A series that cannot be expanded is left out and reported in skipped; one
+// malformed event must not stop the rest of its calendar from materializing.
+func Expand(events []model.Event, w model.Window, owner string) (occs []model.Occurrence, skipped []SeriesError) {
 	byUID := make(map[string][]model.Event)
 	order := make([]string, 0)
 	for _, e := range events {
@@ -37,15 +51,15 @@ func Expand(events []model.Event, w model.Window, owner string) ([]model.Occurre
 		byUID[e.UID] = append(byUID[e.UID], e)
 	}
 
-	var out []model.Occurrence
 	for _, uid := range order {
-		occs, err := expandGroup(byUID[uid], w, owner)
+		group, err := expandGroup(byUID[uid], w, owner)
 		if err != nil {
-			return nil, err
+			skipped = append(skipped, SeriesError{UID: uid, Err: err})
+			continue
 		}
-		out = append(out, occs...)
+		occs = append(occs, group...)
 	}
-	return out, nil
+	return occs, skipped
 }
 
 func expandGroup(group []model.Event, w model.Window, owner string) ([]model.Occurrence, error) {
@@ -96,12 +110,12 @@ func expandSeries(master model.Event, overrides []model.Event, w model.Window, o
 
 	opt, err := rrule.StrToROption(strings.TrimPrefix(master.RRULE, "RRULE:"))
 	if err != nil {
-		return nil, fmt.Errorf("expand %s: parsing RRULE %q: %w", master.UID, master.RRULE, err)
+		return nil, fmt.Errorf("parsing RRULE %q: %w", master.RRULE, err)
 	}
 	opt.Dtstart = master.Start
 	r, err := rrule.NewRRule(*opt)
 	if err != nil {
-		return nil, fmt.Errorf("expand %s: building RRULE: %w", master.UID, err)
+		return nil, fmt.Errorf("building RRULE: %w", err)
 	}
 
 	set := &rrule.Set{}
@@ -110,7 +124,7 @@ func expandSeries(master model.Event, overrides []model.Event, w model.Window, o
 	for _, line := range master.EXDates {
 		exs, err := parseEXDATE(line, master.Start.Location())
 		if err != nil {
-			return nil, fmt.Errorf("expand %s: EXDATE %q: %w", master.UID, line, err)
+			return nil, fmt.Errorf("EXDATE %q: %w", line, err)
 		}
 		for _, ex := range exs {
 			set.ExDate(ex)
@@ -126,7 +140,7 @@ func expandSeries(master model.Event, overrides []model.Event, w model.Window, o
 	// the window but overlaps its start is still produced.
 	instants := set.Between(w.Start.Add(-dur), w.End, true)
 	if len(instants) > maxInstances {
-		return nil, fmt.Errorf("expand %s: %d instances exceeds cap %d", master.UID, len(instants), maxInstances)
+		return nil, fmt.Errorf("%d instances exceeds cap %d", len(instants), maxInstances)
 	}
 
 	var out []model.Occurrence
@@ -183,7 +197,9 @@ func canonicalRecurrenceID(t time.Time, allDay bool) string {
 }
 
 // parseEXDATE parses one EXDATE content line into instants. It honors a TZID
-// parameter that may differ from the series zone, falling back to defaultLoc.
+// parameter that may differ from the series zone. A TZID that is not an IANA
+// zone name (iCloud sends non-standard ones) falls back to defaultLoc, the
+// series zone, rather than failing the whole series.
 func parseEXDATE(line string, defaultLoc *time.Location) ([]time.Time, error) {
 	rest := strings.TrimPrefix(line, "EXDATE")
 	loc := defaultLoc
@@ -202,12 +218,10 @@ func parseEXDATE(line string, defaultLoc *time.Location) ([]time.Time, error) {
 			if !strings.HasPrefix(strings.ToUpper(p), "TZID=") {
 				continue
 			}
-			name := p[len("TZID="):]
-			l, err := time.LoadLocation(name)
-			if err != nil {
-				return nil, fmt.Errorf("unknown TZID %q", name)
+			name := strings.Trim(p[len("TZID="):], `"`)
+			if l, err := time.LoadLocation(name); err == nil {
+				loc = l
 			}
-			loc = l
 		}
 	}
 	rest = strings.TrimPrefix(rest, ":")
