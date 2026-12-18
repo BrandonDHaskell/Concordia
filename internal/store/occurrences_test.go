@@ -178,3 +178,56 @@ func summaries(rows []OccurrenceRow) []string {
 	}
 	return out
 }
+
+// TestOccurrencesAllDayDateBounds checks that all-day rows are matched by
+// calendar date in the query zone, not by string comparison against instants.
+func TestOccurrencesAllDayDateBounds(t *testing.T) {
+	s, ctx := migratedStore(t)
+	cal := calendarFixture(t, ctx, s)
+	la := mustLoadLocation(t, "America/Los_Angeles")
+
+	allDay := func(remoteID string, day int) {
+		t.Helper()
+		start := time.Date(2026, 9, day, 0, 0, 0, 0, time.UTC)
+		end := start.AddDate(0, 0, 1)
+		inTx(t, ctx, s, func(tx *sql.Tx) error {
+			id, err := s.UpsertEvent(ctx, tx, model.Event{
+				CalendarID: cal.ID, RemoteID: remoteID, UID: remoteID,
+				AllDay: true, Start: start, End: end,
+			})
+			if err != nil {
+				return err
+			}
+			return s.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{
+				EventID: id, Owner: "brandon", Summary: remoteID,
+				AllDay: true, Start: start, End: end,
+			}})
+		})
+	}
+	allDay("on-13th", 13)
+	allDay("on-14th", 14)
+	allDay("on-15th", 15)
+
+	// Sep 14 in Los Angeles: [07:00Z on the 14th, 07:00Z on the 15th).
+	from := time.Date(2026, 9, 14, 0, 0, 0, 0, la)
+	tests := []struct {
+		name string
+		loc  *time.Location
+		want string
+	}{
+		{"query zone", la, "on-14th"},
+		// With nil Loc the bounds' UTC dates are also the 14th and 15th.
+		{"nil zone is UTC", nil, "on-14th"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rows, err := s.Occurrences(ctx, OccurrenceQuery{From: from, To: from.AddDate(0, 0, 1), Loc: tt.loc})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(summaries(rows), ","); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
