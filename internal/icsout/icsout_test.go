@@ -115,14 +115,36 @@ func TestNoPrefixByDefault(t *testing.T) {
 
 func TestOccurrenceUID(t *testing.T) {
 	start := time.Date(2026, 9, 10, 16, 0, 0, 0, time.UTC)
-	got := OccurrenceUID("abc@google.com", start)
-	if got != "abc@google.com-1789056000" {
-		t.Errorf("OccurrenceUID = %q", got)
+	got := OccurrenceUID(7, "abc@google.com", start)
+
+	// Pinned: a change here gives every CalDAV and ICS client a full
+	// delete-and-re-add of every event.
+	if want := "8735323993714a021423b18a73a53f1aaa5b240e"; got != want {
+		t.Errorf("OccurrenceUID = %q, want %q", got, want)
 	}
-	// Same instant in another zone yields the same UID.
+
 	la, _ := time.LoadLocation("America/Los_Angeles")
-	if OccurrenceUID("abc@google.com", start.In(la)) != got {
-		t.Error("UID depends on the rendering zone")
+	tests := []struct {
+		name  string
+		other string
+		same  bool
+	}{
+		{"same instant in another zone", OccurrenceUID(7, "abc@google.com", start.In(la)), true},
+		{"same event on another calendar", OccurrenceUID(8, "abc@google.com", start), false},
+		{"another instance", OccurrenceUID(7, "abc@google.com", start.Add(24*time.Hour)), false},
+		{"field boundary moved", OccurrenceUID(71, "bc@google.com", start), false},
+	}
+	for _, tt := range tests {
+		if (tt.other == got) != tt.same {
+			t.Errorf("%s: %q vs %q, want same=%v", tt.name, tt.other, got, tt.same)
+		}
+	}
+
+	// It doubles as a resource name, so a "/" in a provider UID must not
+	// reach it.
+	slashy := OccurrenceUID(7, "AAMk/AGI+2T=", start)
+	if len(slashy) != 40 || strings.Trim(slashy, "0123456789abcdef") != "" {
+		t.Errorf("UID %q is not 40 lowercase hex characters", slashy)
 	}
 }
 

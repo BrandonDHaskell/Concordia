@@ -9,10 +9,11 @@
 package icsout
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,11 +22,21 @@ import (
 	"github.com/bhaskell/Concordia/internal/model"
 )
 
-// OccurrenceUID is the stable identity of one materialized occurrence: its
-// event's UID plus the instance start. It is used both as the VEVENT UID and,
-// with a ".ics" suffix, as the CalDAV resource name.
-func OccurrenceUID(eventUID string, start time.Time) string {
-	return eventUID + "-" + strconv.FormatInt(start.UTC().Unix(), 10)
+// OccurrenceUID is the stable identity of one materialized occurrence. It is
+// used both as the VEVENT UID and, with a ".ics" suffix, as the CalDAV resource
+// name.
+//
+// The calendar is part of it because one event, sharing one iCalendar UID, can
+// be on several household calendars (an invitation between two members), and
+// each copy must be a distinct VEVENT in a merged feed and a distinct resource
+// in a view collection. It is the internal calendar id, not the provider's: a
+// calendar shared into two accounts has the same provider id in both. The
+// inputs are hashed because provider UIDs may contain characters, such as
+// "/", that cannot appear in a resource name.
+func OccurrenceUID(calendarID int64, eventUID string, start time.Time) string {
+	h := sha1.New()
+	fmt.Fprintf(h, "%d\x00%s\x00%d", calendarID, eventUID, start.UTC().Unix())
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 const (

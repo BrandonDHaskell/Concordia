@@ -63,8 +63,11 @@ type OccurrenceQuery struct {
 }
 
 // OccurrenceRow is one materialized occurrence with its calendar and tags, for
-// display and feeds. EventUID plus Start form a resource's stable identity.
+// display and feeds. CalendarID, EventUID and Start form a resource's stable
+// identity: the same event (one iCalendar UID) can sit on several household
+// calendars, and each copy is its own resource.
 type OccurrenceRow struct {
+	CalendarID   int64
 	EventUID     string
 	Start        time.Time
 	End          time.Time
@@ -100,7 +103,7 @@ func (s *Store) Occurrences(ctx context.Context, q OccurrenceQuery) ([]Occurrenc
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT e.uid, o.start_utc, o.end_utc, o.start_local, o.is_all_day,
+		SELECT e.calendar_id, e.uid, o.start_utc, o.end_utc, o.start_local, o.is_all_day,
 		       o.summary, o.location, o.owner, COALESCE(e.status, ''),
 		       c.display_name, COALESCE(e.updated_at, ''),
 		       COALESCE(GROUP_CONCAT(ot.tag, char(31)), '')
@@ -124,7 +127,7 @@ func (s *Store) Occurrences(ctx context.Context, q OccurrenceQuery) ([]Occurrenc
 			allDay           int
 			updatedAt, tags  string
 		)
-		if err := rows.Scan(&r.EventUID, &startUTC, &endUTC, &r.StartLocal, &allDay,
+		if err := rows.Scan(&r.CalendarID, &r.EventUID, &startUTC, &endUTC, &r.StartLocal, &allDay,
 			&r.Summary, &r.Location, &r.Owner, &r.Status, &r.CalendarName,
 			&updatedAt, &tags); err != nil {
 			return nil, fmt.Errorf("store: scanning occurrence: %w", err)

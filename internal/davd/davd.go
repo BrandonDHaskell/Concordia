@@ -230,7 +230,7 @@ func (b *Backend) resolve(urlPath string) *collection {
 }
 
 func (b *Backend) object(collection string, row store.OccurrenceRow) caldav.CalendarObject {
-	uid := icsout.OccurrenceUID(row.EventUID, row.Start)
+	uid := icsout.OccurrenceUID(row.CalendarID, row.EventUID, row.Start)
 	cal := icsout.Calendar([]icsout.Occurrence{{
 		UID:          uid,
 		Owner:        row.Owner,
