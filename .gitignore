@@ -8,3 +8,4 @@ config.toml
 /.idea/
 /tokens/
 *.cred
+.mcp.json
