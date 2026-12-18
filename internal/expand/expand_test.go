@@ -356,3 +356,51 @@ func TestDeletedEventProducesNothing(t *testing.T) {
 		t.Fatalf("got %d occurrences for a tombstoned event", len(occs))
 	}
 }
+
+func TestBadSeriesIsSkippedOthersExpand(t *testing.T) {
+	w := utcWindow(2026, 9, 1, 2026, 10, 1)
+	bad := model.Event{
+		ID: 1, UID: "bad", Status: model.StatusConfirmed,
+		Start: time.Date(2026, 9, 7, 10, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 9, 7, 11, 0, 0, 0, time.UTC),
+		RRULE: "FREQ=SOMETIMES",
+	}
+	good := model.Event{
+		ID: 2, UID: "good", Status: model.StatusConfirmed,
+		Start: time.Date(2026, 9, 8, 10, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 9, 8, 11, 0, 0, 0, time.UTC),
+	}
+
+	occs, skipped := Expand([]model.Event{bad, good}, w, owner)
+	if len(occs) != 1 || occs[0].EventID != 2 {
+		t.Errorf("occurrences = %v, want only the good event", starts(occs))
+	}
+	if len(skipped) != 1 || skipped[0].UID != "bad" || skipped[0].Err == nil {
+		t.Errorf("skipped = %v, want one entry for uid bad", skipped)
+	}
+}
+
+func TestEXDATEUnknownTZIDFallsBackToSeriesZone(t *testing.T) {
+	la := mustLoc(t, "America/Los_Angeles")
+	master := model.Event{
+		ID: 1, UID: "w", Status: model.StatusConfirmed,
+		Start: time.Date(2026, 9, 7, 10, 0, 0, 0, la), // Monday
+		End:   time.Date(2026, 9, 7, 10, 30, 0, 0, la),
+		RRULE: "FREQ=WEEKLY;BYDAY=MO",
+		EXDates: []string{
+			"EXDATE;TZID=Pacific Standard Time:20260914T100000", // not an IANA name
+			`EXDATE;TZID="America/Los_Angeles":20260921T100000`, // quoted
+		},
+	}
+	w := utcWindow(2026, 9, 1, 2026, 10, 1)
+
+	occs, skipped := Expand([]model.Event{master}, w, owner)
+	if skipped != nil {
+		t.Fatalf("series skipped: %v", skipped)
+	}
+	got := starts(occs)
+	want := []string{"2026-09-07T17:00:00Z", "2026-09-28T17:00:00Z"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("starts = %v, want %v (14th and 21st excluded)", got, want)
+	}
+}

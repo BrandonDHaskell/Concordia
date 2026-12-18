@@ -24,6 +24,7 @@ type daemonMetrics struct {
 	changed     *metrics.Counter
 	deleted     *metrics.Counter
 	occurrences *metrics.Counter
+	skipped     *metrics.Counter
 	holds       *metrics.Counter
 	holdSeconds *metrics.Counter
 }
@@ -53,6 +54,8 @@ func newDaemonMetrics(dbPath, backups string, started time.Time) *daemonMetrics 
 			"Events tombstoned by successful syncs.", calLabels...),
 		occurrences: r.Counter("concordia_occurrences_rebuilt_total",
 			"Occurrences rebuilt by successful syncs.", calLabels...),
+		skipped: r.Counter("concordia_events_skipped_total",
+			"Events that failed to normalize and series that failed to expand, left out of successful syncs.", calLabels...),
 		holds: r.Counter("concordia_throttle_holds_total",
 			"Times a provider throttled an account.", "account", "provider"),
 		holdSeconds: r.Counter("concordia_throttle_hold_seconds_total",
@@ -93,6 +96,7 @@ func (m *daemonMetrics) RecordSync(rep syncer.SyncReport) {
 		m.changed.Add(float64(rep.Result.Changed), l...)
 		m.deleted.Add(float64(rep.Result.Deleted), l...)
 		m.occurrences.Add(float64(rep.Result.Occurrences), l...)
+		m.skipped.Add(float64(rep.Result.Skipped), l...)
 	}
 }
 

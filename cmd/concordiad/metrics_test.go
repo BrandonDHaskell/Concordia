@@ -45,10 +45,10 @@ func TestDaemonMetricsRecordSync(t *testing.T) {
 	m.RecordSync(syncer.SyncReport{Calendar: cal, Account: acct, Full: true, Failures: 2, Degraded: true})
 	m.RecordSync(syncer.SyncReport{
 		Calendar: cal, Account: acct, Full: true, OK: true, Duration: 1500 * time.Millisecond,
-		Result: syncer.Result{Changed: 7, Deleted: 2, Occurrences: 40},
+		Result: syncer.Result{Changed: 7, Deleted: 2, Occurrences: 40, Skipped: 1},
 	})
 	m.RecordSync(syncer.SyncReport{
-		Calendar: cal, Account: acct, OK: true, Result: syncer.Result{Changed: 1, Occurrences: 3},
+		Calendar: cal, Account: acct, OK: true, Result: syncer.Result{Changed: 1, Occurrences: 3, Skipped: 2},
 	})
 	m.RecordHold(acct, 90*time.Second)
 
@@ -66,6 +66,7 @@ func TestDaemonMetricsRecordSync(t *testing.T) {
 		{`concordia_events_changed_total{` + l + `}`, 8},
 		{`concordia_events_deleted_total{` + l + `}`, 2},
 		{`concordia_occurrences_rebuilt_total{` + l + `}`, 43},
+		{`concordia_events_skipped_total{` + l + `}`, 3},
 		{`concordia_throttle_holds_total{account="Work",provider="graph"}`, 1},
 		{`concordia_throttle_hold_seconds_total{account="Work",provider="graph"}`, 90},
 	}
