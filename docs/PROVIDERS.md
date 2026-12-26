@@ -112,9 +112,16 @@ fallen behind it).
    Name it, and under "Supported account types" pick what matches the household
    (personal Microsoft accounts, work/school, or both).
 2. Note the **Application (client) ID** and the **Directory (tenant) ID**.
-3. Authentication > Add a platform > **Mobile and desktop applications**. Add
-   the redirect URI `http://localhost` (the loopback flow uses an ephemeral
-   port under it). Leave "Allow public client flows" enabled.
+3. Add the redirect URI `http://127.0.0.1/callback`. Concordia signs in
+   through `http://127.0.0.1:<random port>/callback`, and Entra ignores the
+   port for loopback addresses but matches the host and path exactly, so
+   register `127.0.0.1`, not `localhost`. The portal's redirect URI box refuses an
+   `http` loopback address, so add it in **Manifest**: under `publicClient`,
+   set `"redirectUris": ["http://127.0.0.1/callback"]` (in the older manifest
+   format, add `{"url": "http://127.0.0.1/callback", "type": "InstalledClient"}`
+   to `replyUrlsWithType`) and save. Then under **Authentication**, confirm it
+   is listed under Mobile and desktop applications and set "Allow public
+   client flows" to Yes.
 4. API permissions > Add a permission > Microsoft Graph > Delegated >
    **Calendars.Read**. Grant it. `offline_access` is requested automatically
    for the refresh token.
@@ -146,6 +153,12 @@ account's calendars are discovered.
 - `/me/calendars/{id}/calendarView/delta`. `calendarView` expands recurrences
   server-side, so Concordia stores the individual occurrences and never runs
   the local RRULE expander for Graph events.
+- The delta sends each recurring occurrence with only its id, times, and
+  `seriesMasterId`; the title, location, categories, and all-day flag are on
+  the series master. Concordia copies those onto each occurrence (fetching the
+  master with a GET when it is not in the same delta) and never stores the
+  master itself. When an incremental delta reports an edited master, its
+  occurrences in the window are re-read from `/me/events/{id}/instances`.
 - The delta cursor is the `$deltatoken` from the final `@odata.deltaLink`.
 - A `410` (`syncStateNotFound`) means the token is stale: Concordia clears it
   and does a full `calendarView/delta` over the window automatically.

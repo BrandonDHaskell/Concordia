@@ -4,13 +4,10 @@
   "value": [
     {
       "@odata.etag": "W/\"ev3v1\"",
+      "@odata.type": "#microsoft.graph.event",
       "id": "EV3_OCC_20260921",
-      "iCalUId": "ical-series",
-      "subject": "Weekly review",
       "type": "occurrence",
       "seriesMasterId": "SERIES1",
-      "isAllDay": false,
-      "isCancelled": false,
       "start": { "dateTime": "2026-09-21T17:00:00.0000000", "timeZone": "UTC" },
       "end":   { "dateTime": "2026-09-21T17:30:00.0000000", "timeZone": "UTC" }
     },
@@ -20,6 +17,10 @@
       "iCalUId": "ical-series",
       "subject": "Weekly review",
       "type": "seriesMaster",
+      "showAs": "busy",
+      "location": { "displayName": "Room 4" },
+      "categories": ["Planning"],
+      "body": { "contentType": "text", "content": "Agenda notes" },
       "isAllDay": false,
       "isCancelled": false,
       "start": { "dateTime": "2026-09-07T17:00:00.0000000", "timeZone": "UTC" },

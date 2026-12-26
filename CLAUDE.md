@@ -104,8 +104,12 @@ cmd/concordiad                       wiring only: config, providers, servers
 - **Graph.** `/me/calendarView/delta`. Graph does not use RRULE, it has its own
   `recurrence` object, and `calendarView` expands occurrences server-side over
   the requested range. Prefer the expanded form and skip the local expander
-  for Graph rather than translating the recurrence object. Graph throttles per
-  mailbox, honor `Retry-After` exactly.
+  for Graph rather than translating the recurrence object. The delta's
+  occurrences carry only id, times, and `seriesMasterId`: the provider fills
+  the series fields from the master (a GET when the master is not in the
+  delta), or every recurring event is stored untitled and recurring all-day
+  events become timed. Graph throttles per mailbox, honor `Retry-After`
+  exactly.
 - **iCloud.** Not implemented yet; config rejects `provider = "icloud"` at
   startup. When it is built: CalDAV over `caldav.icloud.com` with an
   app-specific password, `sync-collection` REPORT for deltas, and a full

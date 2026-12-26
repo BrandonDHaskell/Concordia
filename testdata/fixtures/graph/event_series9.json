@@ -1,0 +1,18 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users('me')/events/$entity",
+  "@odata.etag": "W/\"s9master1\"",
+  "id": "SERIES9",
+  "iCalUId": "ical-s9",
+  "subject": "Swim practice",
+  "type": "seriesMaster",
+  "isAllDay": false,
+  "isCancelled": false,
+  "showAs": "busy",
+  "location": { "displayName": "Pool" },
+  "start": { "dateTime": "2026-09-01T08:00:00.0000000", "timeZone": "UTC" },
+  "end":   { "dateTime": "2026-09-01T09:00:00.0000000", "timeZone": "UTC" },
+  "recurrence": {
+    "pattern": { "type": "weekly", "interval": 1, "daysOfWeek": ["tuesday"] },
+    "range": { "type": "noEnd", "startDate": "2026-09-01" }
+  }
+}
