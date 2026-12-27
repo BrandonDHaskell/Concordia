@@ -8,7 +8,7 @@ import "time"
 const (
 	ProviderICloud = "icloud"
 	ProviderGoogle = "google"
-	ProviderGraph  = "graph"
+	ProviderGraph  = "ms-graph"
 )
 
 // Account is one provider login belonging to one person. Credentials are never
@@ -34,6 +34,5 @@ type Calendar struct {
 	SyncToken   string
 	LastSyncAt  time.Time
 	LastError   string
-	Redact      bool
 	Enabled     bool
 }

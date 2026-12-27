@@ -46,7 +46,7 @@ Violating any of these is a bug regardless of what a task description says.
    `internal/syncer` expands touched series with `internal/expand` (pure, no
    IO), applies the rules pass, and writes through
    `store.ReplaceOccurrences`. Deleting occurrence rows (a tombstone, a
-   redaction scrub) is always allowed, and it must be safe to
+   calendar purge) is always allowed, and it must be safe to
    `DELETE FROM occurrences` and rebuild from `events`. No user-facing state,
    no tags applied outside the rules pass, no manual edits.
 
@@ -54,15 +54,17 @@ Violating any of these is a bug regardless of what a task description says.
    app-specific password, no refresh token in any log line at any level,
    including errors. Redact before logging.
 
-8. **Redaction happens at normalize.** For a calendar marked `redact` (set
-   from an account's `redact_calendars` in config), the summary, location,
-   description, and attendees are dropped before the event is written to
-   SQLite. The plaintext never touches disk. Do not implement redaction as a
-   filter on the way out. Only `store.SetCalendarRedact` changes the flag,
-   and turning it on scrubs what is already stored. The sync transaction
-   re-reads the flag before writing, so a sync that started before the flag
-   changed writes nothing. A rule with `action = "redact"` is a display-only
-   filter and does not satisfy this invariant.
+8. **Only listed calendars are pulled.** Each `[[account]]` names its
+   `email` and the `calendars` to sync. A calendar not listed is never
+   stored, and one that stops being listed has its events deleted and its
+   sync state cleared (`store.ReconcileCalendars`, or
+   `store.PurgeExcludedCalendars` at startup). An account with no email or
+   no calendars pulls nothing, and its stored events are deleted. Do not
+   implement exclusion as a filter on the way out. The sync transaction
+   re-checks that the calendar and account are still enabled before writing
+   (`store.CalendarSyncable`), so a sync that started before a calendar was
+   dropped writes nothing. A rule with `action = "redact"` or `"exclude"` is
+   a display-only filter and does not satisfy this invariant.
 
 9. **Sync tokens persist in the same transaction as the data they describe.**
    Otherwise a crash between the two silently loses events forever.
@@ -165,7 +167,7 @@ Cases that must stay covered:
   every calendar's goroutine runs read-then-write transactions. `WithTx` is
   for writes only.
 - Anything that changes what is served bumps `change_seq` in the same
-  transaction: sync writes, tombstones, a redaction scrub, calendar or
+  transaction: sync writes, tombstones, a calendar purge, calendar or
   account enable/disable, calendar renames. The SSE watcher and the CalDAV
   object cache both key off it.
 - One malformed event must not stop its calendar. Skip it, log it with

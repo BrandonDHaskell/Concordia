@@ -93,7 +93,7 @@ copied to.
    sudo systemd-run --pty --wait --collect \
        -p User=concordia -p Group=concordia -p StateDirectory=concordia \
        -p LoadCredentialEncrypted=google_oauth:/etc/concordia/google_oauth.cred \
-       /usr/local/bin/concordiad auth google --account Gmail -config /etc/concordia/config.toml
+       /usr/local/bin/concordiad auth google --account alex@example.com -config /etc/concordia/config.toml
    ```
 
    It prints an authorization URL whose redirect points at
@@ -110,12 +110,13 @@ copied to.
 
    You do not need to re-run `auth` when calendars change later. Every
    `rescan`, the daemon re-lists each account's calendars: a new one starts
-   syncing (redacted from the start if `redact_calendars` names it), one the
-   provider no longer lists is disabled and drops out of the web view, feeds
-   and CalDAV, and a renamed one is re-checked against `redact_calendars`. An
-   account removed from the config stops syncing at the next daemon start.
-   Disabled calendars and accounts keep their data and come back if they
-   reappear.
+   syncing if the account's `calendars` lists it and is otherwise never
+   stored, one the provider no longer lists is disabled and drops out of the
+   web view, feeds and CalDAV, and a renamed one is re-checked against
+   `calendars`. A calendar removed from `calendars`, or an account removed
+   from the config or left with no email or calendars, has its stored events
+   deleted at the next daemon start. A calendar the provider stopped listing
+   keeps its data and comes back if it reappears.
 
 7. Check it:
 
@@ -165,17 +166,16 @@ upgrade, following [Restore](#restore), before starting the old binary.
 ### What is backed up
 
 The SQLite database only: accounts, calendars, sync tokens, events, and
-occurrences. For calendars listed in `redact_calendars`, the summary,
-location, description, and attendees were dropped at ingest, so that detail is
-not in the database or its backups. Snapshots taken before a calendar was
-added to `redact_calendars` still hold its detail: delete those snapshots if
-that matters.
+occurrences. Only calendars listed in an account's `calendars` are stored, so
+nothing else is in the database or its backups. Snapshots taken before a
+calendar was removed from `calendars` still hold its events: delete those
+snapshots if that matters.
 
 These are deliberately **not** in a backup and must be kept or recreated
 separately:
 
 - OAuth refresh tokens, `/var/lib/concordia/tokens/*.json`. After a loss,
-  re-run `concordiad auth google|graph --account …` for each account.
+  re-run `concordiad auth google|ms-graph --account <email>` for each account.
 - The encrypted Google client secret, `/etc/concordia/google_oauth.cred`
   (re-create it from the client secret JSON with `systemd-creds encrypt`).
 - `/etc/concordia/config.toml`. Keep it in version control or with your other

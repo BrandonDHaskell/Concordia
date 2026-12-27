@@ -65,17 +65,24 @@ func TestTokenDir(t *testing.T) {
 
 func TestFindAccount(t *testing.T) {
 	cfg := &config.Config{Accounts: []config.Account{
-		{Person: "b", Provider: "google", Name: "Work Gmail"},
-		{Person: "b", Provider: "icloud", Name: "iCloud", Username: "b@example.com"},
+		{Person: "b", Provider: "google", Email: "b@example.com", Calendars: []string{"Family"}},
+		{Person: "b", Provider: "ms-graph", Email: "b@example.com", Calendars: []string{"Calendar"}},
+		{Person: "c", Provider: "google", Email: "c@example.com"},
 	}}
 
-	if a, err := findAccount(cfg, "Work Gmail"); err != nil || a.Provider != "google" {
-		t.Errorf("by name: %+v %v", a, err)
+	if a, err := findAccount(cfg, "google", " B@Example.com"); err != nil || a.Provider != "google" {
+		t.Errorf("by email and provider: %+v %v", a, err)
 	}
-	if a, err := findAccount(cfg, "work-gmail"); err != nil || a.Provider != "google" {
-		t.Errorf("by ref: %+v %v", a, err)
+	if _, err := findAccount(cfg, "", "b@example.com"); err == nil {
+		t.Error("an email with two accounts must need a provider")
 	}
-	if _, err := findAccount(cfg, "nope"); err == nil {
+	if a, err := findAccount(cfg, "", "c@example.com"); err != nil || a.Active() {
+		t.Errorf("an account with no calendars is still found, inactive: %+v %v", a, err)
+	}
+	if _, err := findAccount(cfg, "ms-graph", "c@example.com"); err == nil {
+		t.Error("expected error for an email with no account of that provider")
+	}
+	if _, err := findAccount(cfg, "", "nope@example.com"); err == nil {
 		t.Error("expected error for unknown account")
 	}
 }

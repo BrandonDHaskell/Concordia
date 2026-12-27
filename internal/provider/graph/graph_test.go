@@ -363,6 +363,19 @@ func TestCalendars(t *testing.T) {
 	}
 }
 
+func TestAccountEmail(t *testing.T) {
+	srv := fakeGraph(t, func(w http.ResponseWriter, r *http.Request, serve func(string)) {
+		if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/me/calendar") {
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		serve("calendar_default.json")
+	})
+	got, err := newProvider(t, srv).AccountEmail(context.Background())
+	if err != nil || got != "sam@example.com" {
+		t.Fatalf("AccountEmail = %q, %v; want the default calendar's owner", got, err)
+	}
+}
+
 func TestRetryAfterParsing(t *testing.T) {
 	p := New(nil, 0, 0)
 	p.minWait = time.Second

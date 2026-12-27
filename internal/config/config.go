@@ -24,7 +24,7 @@ type Config struct {
 	Serve    Serve     `toml:"serve"`
 	Sync     Sync      `toml:"sync"`
 	Google   Google    `toml:"google"`
-	Graph    Graph     `toml:"graph"`
+	Graph    Graph     `toml:"ms-graph"`
 	Accounts []Account `toml:"account"`
 	Rules    []Rule    `toml:"rule"`
 	Views    []View    `toml:"view"`
@@ -112,27 +112,34 @@ type Server struct {
 	WindowFwd  Duration `toml:"window_fwd"`
 }
 
-// Account is one provider login belonging to one person. Credentials are never
-// stored here; the credential ref names an out-of-band secret (a token file).
+// Account is one provider login belonging to one person, identified by its
+// email address. Only the calendars it lists are synced: an account with no
+// email or no calendars pulls nothing. Credentials are never stored here; the
+// token file is named from Ref.
 type Account struct {
 	Person   string `toml:"person"`
 	Provider string `toml:"provider"`
-	Name     string `toml:"name"`
-	// Username is the iCloud login. Kept so an iCloud account fails with
-	// "not implemented" rather than as an unknown key, and for the provider.
-	Username      string `toml:"username"`
-	CredentialRef string `toml:"credential_ref"`
-	// RedactCalendars lists calendars, by display name or remote id, whose
-	// events are reduced to busy blocks at ingest: summary, location, and the
-	// raw payload never reach the database (invariant 8). Unlike a redact
-	// rule, which only changes what is served, this keeps the detail off disk.
-	RedactCalendars []string `toml:"redact_calendars"`
+	Email    string `toml:"email"`
+	// Calendars lists the calendars to sync, by display name or remote id.
+	// Every other calendar of the account is ignored, including ones added
+	// later, and nothing from it is stored.
+	Calendars []string `toml:"calendars"`
 }
 
-// RedactsCalendar reports whether a calendar of this account, identified by its
-// remote id and display name, is listed in redact_calendars.
-func (a Account) RedactsCalendar(remoteID, displayName string) bool {
-	for _, name := range a.RedactCalendars {
+// Active reports whether the account pulls anything: it needs an email and at
+// least one calendar. An inactive account is skipped, never an error.
+func (a Account) Active() bool {
+	return strings.TrimSpace(a.Email) != "" && len(a.Calendars) > 0
+}
+
+// IncludesCalendar reports whether a calendar of this account, identified by
+// its remote id and display name, is listed in calendars. An inactive account
+// includes nothing.
+func (a Account) IncludesCalendar(remoteID, displayName string) bool {
+	if !a.Active() {
+		return false
+	}
+	for _, name := range a.Calendars {
 		if name == remoteID || name == displayName {
 			return true
 		}
@@ -140,13 +147,32 @@ func (a Account) RedactsCalendar(remoteID, displayName string) bool {
 	return false
 }
 
-// Ref returns the account's credential ref: the configured value, or a slug of
-// the display name when unset. It is a single safe filename component.
+// Label is how the account is named in logs and the web view: its email.
+func (a Account) Label() string { return strings.TrimSpace(a.Email) }
+
+// Ref returns the account's credential ref, a single safe filename component
+// built from the provider and email, since one address can be both a Google
+// and a Microsoft login.
 func (a Account) Ref() string {
-	if a.CredentialRef != "" {
-		return a.CredentialRef
+	return slug.Make(a.Provider + "-" + strings.ToLower(strings.TrimSpace(a.Email)))
+}
+
+// MatchesEmail reports whether email is this account's address, ignoring case
+// and surrounding space.
+func (a Account) MatchesEmail(email string) bool {
+	mine := strings.TrimSpace(a.Email)
+	return mine != "" && strings.EqualFold(mine, strings.TrimSpace(email))
+}
+
+// ActiveAccounts returns the accounts that pull calendars, in config order.
+func (c *Config) ActiveAccounts() []Account {
+	var out []Account
+	for _, a := range c.Accounts {
+		if a.Active() {
+			out = append(out, a)
+		}
 	}
-	return slug.Make(a.Name)
+	return out
 }
 
 // Rule matches occurrences and applies an action during materialization.
@@ -210,18 +236,21 @@ func (c *Config) validate() error {
 	if fr, iv := c.Sync.FullResync.Duration(), c.Sync.Interval.Duration(); fr > 0 && iv > 0 && fr < iv {
 		return fmt.Errorf("[sync]: full_resync (%s) must not be shorter than interval (%s)", fr, iv)
 	}
-	seenRef := make(map[string]bool, len(c.Accounts))
+	seenRef := make(map[string]int, len(c.Accounts))
 	for i, a := range c.Accounts {
 		if err := a.validate(); err != nil {
-			return fmt.Errorf("[[account]] %d (%q): %w", i, a.Name, err)
+			return fmt.Errorf("[[account]] %d (%q): %w", i, a.Label(), err)
 		}
-		if seenRef[a.Ref()] {
-			return fmt.Errorf("[[account]] %d (%q): credential ref %q collides with another account", i, a.Name, a.Ref())
+		if strings.TrimSpace(a.Email) == "" {
+			continue
 		}
-		seenRef[a.Ref()] = true
+		if prev, ok := seenRef[a.Ref()]; ok {
+			return fmt.Errorf("[[account]] %d (%q): same provider and email as [[account]] %d", i, a.Label(), prev)
+		}
+		seenRef[a.Ref()] = i
 
-		if a.Provider == model.ProviderGraph && c.Graph.ClientID == "" {
-			return fmt.Errorf("[[account]] %d (%q): provider %q requires [graph] client_id", i, a.Name, a.Provider)
+		if a.Active() && a.Provider == model.ProviderGraph && c.Graph.ClientID == "" {
+			return fmt.Errorf("[[account]] %d (%q): provider %q requires [ms-graph] client_id", i, a.Label(), a.Provider)
 		}
 	}
 	// Compiling is the validation: one definition of a valid rule, shared
@@ -294,22 +323,23 @@ func (a *Account) validate() error {
 	if a.Person == "" {
 		return fmt.Errorf("person is required")
 	}
-	if a.Name == "" {
-		return fmt.Errorf("name is required")
+	if e := strings.TrimSpace(a.Email); e != "" && !strings.Contains(e, "@") {
+		return fmt.Errorf("email %q is not an email address", e)
 	}
-	if ref := a.Ref(); ref == "" || strings.ContainsAny(ref, `/\`) || ref == "." || ref == ".." {
-		return fmt.Errorf("credential ref %q is not a valid filename component (set credential_ref explicitly)", ref)
-	}
-	for _, name := range a.RedactCalendars {
+	seen := make(map[string]bool, len(a.Calendars))
+	for _, name := range a.Calendars {
 		if strings.TrimSpace(name) == "" {
-			return fmt.Errorf("redact_calendars has an empty entry")
+			return fmt.Errorf("calendars has an empty entry")
 		}
+		if seen[name] {
+			return fmt.Errorf("calendars lists %q twice", name)
+		}
+		seen[name] = true
 	}
 	switch a.Provider {
 	case model.ProviderICloud:
 		return fmt.Errorf("provider %q is not implemented yet; remove this account", a.Provider)
 	case model.ProviderGoogle, model.ProviderGraph:
-		// OAuth accounts carry no username in config.
 	case "":
 		return fmt.Errorf("provider is required")
 	default:

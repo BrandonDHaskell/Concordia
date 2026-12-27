@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 
@@ -46,7 +47,7 @@ func oauthConfigForKind(cfg *config.Config, providerKind string) (*oauth2.Config
 		return loadGoogleOAuthConfig(cfg)
 	case model.ProviderGraph:
 		if cfg.Graph.ClientID == "" {
-			return nil, fmt.Errorf("[graph] client_id is not set")
+			return nil, fmt.Errorf("[ms-graph] client_id is not set")
 		}
 		return auth.GraphConfig(cfg.Graph.ClientID, cfg.Graph.Tenant), nil
 	default:
@@ -71,9 +72,19 @@ func buildProviderFor(ctx context.Context, cfg *config.Config, tokStore *auth.Fi
 	if err != nil {
 		return nil, err
 	}
-	client := oauth2.NewClient(ctx, ts)
-	wb, wf := cfg.Server.WindowBack.Duration(), cfg.Server.WindowFwd.Duration()
+	return providerFromClient(ctx, cfg, providerKind, oauth2.NewClient(ctx, ts))
+}
 
+// identifiedProvider is a provider that can list its calendars and report the
+// signed-in account's email.
+type identifiedProvider interface {
+	calendarProvider
+	provider.AccountIdentifier
+}
+
+// providerFromClient constructs a provider on an already-authenticated client.
+func providerFromClient(ctx context.Context, cfg *config.Config, providerKind string, client *http.Client) (identifiedProvider, error) {
+	wb, wf := cfg.Server.WindowBack.Duration(), cfg.Server.WindowFwd.Duration()
 	switch providerKind {
 	case model.ProviderGoogle:
 		return googleprov.New(ctx, client, wb, wf)

@@ -66,6 +66,12 @@ type Delta struct {
 	FullResync bool
 }
 
+// AccountIdentifier reports the email address of the signed-in account, so
+// "concordiad auth" can refuse a login that is not the configured account.
+type AccountIdentifier interface {
+	AccountEmail(ctx context.Context) (string, error)
+}
+
 // CalendarLister lists the calendars of a provider's account, for discovery.
 // Only RemoteID, DisplayName, and Enabled are populated.
 type CalendarLister interface {

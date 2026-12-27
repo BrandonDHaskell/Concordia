@@ -19,7 +19,7 @@ ConfigurationDirectory=concordia
 # --name must match the name below: without it the embedded name is the output
 # filename ("google_oauth.cred") and decryption fails its name check.
 # The runtime refresh token is written by the app to
-# $STATE_DIRECTORY/tokens/<credential_ref>.json (0600).
+# $STATE_DIRECTORY/tokens/<provider>-<email slug>.json (0600).
 LoadCredentialEncrypted=google_oauth:/etc/concordia/google_oauth.cred
 
 NoNewPrivileges=yes

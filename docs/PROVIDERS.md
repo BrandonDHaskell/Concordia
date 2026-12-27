@@ -56,17 +56,24 @@ credential_file = "google_oauth.json"
 ### 3. Authorize each account
 
 ```
-concordiad auth google --account Gmail
+concordiad auth google --account alex@example.com
 ```
 
-`--account` takes the `name` (or `credential_ref`) from a `[[account]]` block
-with `provider = "google"`. The command:
+`--account` takes the `email` of a `[[account]]` block with
+`provider = "google"`. The command:
 
 1. prints an authorization URL (add `--open` to launch a browser),
 2. runs a loopback listener on `127.0.0.1` to catch the redirect,
-3. exchanges the code (with PKCE) and writes the token to
-   `<state-dir>/tokens/<credential_ref>.json` with 0600 perms,
-4. lists the account's calendars and records them in the database.
+3. exchanges the code (with PKCE) and checks that the signed-in account is
+   that email (a Google account's primary calendar id is its address),
+   refusing to save the token otherwise,
+4. writes the token to `<state-dir>/tokens/google-<email slug>.json` with
+   0600 perms,
+5. prints every calendar of the account with its id, marked included or not
+   included, and records the included ones in the database.
+
+Copy the names you want into the account's `calendars` list. Until it lists
+at least one, nothing is synced for the account.
 
 If you run this over SSH without a local browser, forward the loopback port the
 command prints, or run it on a workstation that shares the config and state
@@ -78,9 +85,9 @@ directory out of any backup set.
 ### 4. Run a sync
 
 ```
-concordiad sync-once --account Gmail            # all of the account's calendars
-concordiad sync-once --account Gmail --calendar alex@example.com
-concordiad sync-once --account Gmail --full     # ignore the token, re-fetch the window
+concordiad sync-once --account alex@example.com          # all of the account's calendars
+concordiad sync-once --account alex@example.com --calendar alex@example.com
+concordiad sync-once --account alex@example.com --full   # ignore the token, re-fetch the window
 ```
 
 `sync-once` pulls the delta, normalizes and stores events, and rebuilds
@@ -132,21 +139,33 @@ PKCE.
 ### 2. Configure
 
 ```toml
-[graph]
+[ms-graph]
 client_id = "<application-client-id>"
 tenant    = "<directory-tenant-id>"   # or "common" / "organizations" / "consumers"
+
+[[account]]
+person    = "alex"
+provider  = "ms-graph"
+email     = "alex@example.com"
+calendars = ["Calendar"]
 ```
+
+Use `tenant = "consumers"` for an app registered for personal Microsoft
+accounts only.
 
 ### 3. Authorize and sync
 
 ```
-concordiad auth graph --account "Work Outlook"
-concordiad sync-once  --account "Work Outlook"
+concordiad auth ms-graph --account alex@example.com
+concordiad sync-once     --account alex@example.com
 ```
 
 Same flow as Google: a URL to open, a loopback listener catches the redirect,
-the token lands in `<state-dir>/tokens/<credential_ref>.json` (0600), and the
-account's calendars are discovered.
+the signed-in account is checked against `email` (the owner address of its
+default calendar), the token lands in
+`<state-dir>/tokens/ms-graph-<email slug>.json` (0600), and the account's
+calendars are listed. If the same email is also a Google account in config,
+add `--provider ms-graph` to `sync-once`.
 
 ### Notes and traps
 

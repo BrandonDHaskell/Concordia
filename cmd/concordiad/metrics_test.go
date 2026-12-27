@@ -53,7 +53,7 @@ func TestDaemonMetricsRecordSync(t *testing.T) {
 	m.RecordHold(acct, 90*time.Second)
 
 	out := scrape(t, m)
-	l := `calendar="Family",account="Work",provider="graph"`
+	l := `calendar="Family",account="Work",provider="ms-graph"`
 	tests := []struct {
 		series string
 		want   float64
@@ -67,8 +67,8 @@ func TestDaemonMetricsRecordSync(t *testing.T) {
 		{`concordia_events_deleted_total{` + l + `}`, 2},
 		{`concordia_occurrences_rebuilt_total{` + l + `}`, 43},
 		{`concordia_events_skipped_total{` + l + `}`, 3},
-		{`concordia_throttle_holds_total{account="Work",provider="graph"}`, 1},
-		{`concordia_throttle_hold_seconds_total{account="Work",provider="graph"}`, 90},
+		{`concordia_throttle_holds_total{account="Work",provider="ms-graph"}`, 1},
+		{`concordia_throttle_hold_seconds_total{account="Work",provider="ms-graph"}`, 90},
 	}
 	for _, tt := range tests {
 		got, ok := sample(t, out, tt.series)

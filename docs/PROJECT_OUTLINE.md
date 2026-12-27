@@ -56,9 +56,9 @@ Five stages, each a separate package with a narrow interface.
    `dateTime` vs `date` split, iCloud's VTIMEZONE variance.
 3. **Expand** materializes `Event` into `Occurrence` rows over a rolling
    window. RRULE, EXDATE, and `RECURRENCE-ID` overrides all resolve here.
-4. **Rules** apply tags, exclusions, and busy-redaction to occurrences.
-   Redaction for calendars marked `redact` happens earlier, at normalize, so
-   event detail never reaches disk.
+4. **Rules** apply tags, exclusions, and busy-redaction to occurrences. They
+   change what is served, not what is stored: only the calendars each account
+   lists in config are synced at all.
 5. **Serve** projects occurrences through view predicates into CalDAV
    collections, ICS feeds, and the web UI.
 
@@ -152,9 +152,11 @@ Notes:
 - `events.remote_id` is the provider's per-calendar id that tombstones arrive
   keyed by; `uid` is the iCalendar UID shared by a series and its overrides.
 - Calendars and accounts are disabled, never deleted, when a provider stops
-  listing them or config drops them. Their rows stay but are not served.
-- `redact` is set from config and changed only through a scrub
-  (`store.SetCalendarRedact`).
+  listing them or config drops them. Their rows stay but are not served. A
+  calendar or account config drops also has its events deleted.
+- `calendars.redact` is unused since calendar redaction was replaced by the
+  `calendars` include list; the column stays because merged migrations are
+  never edited.
 
 ---
 
@@ -317,11 +319,11 @@ M0 through M2 is the useful core. M5 is where it stops being a demo.
 
 ## 8. Open decisions
 
-- **Redaction policy per calendar.** Decided: per calendar, at ingest. An
-  account's `redact_calendars` lists calendars reduced to busy blocks at
-  normalize time, so the detail never lands on the server, which is a much
-  easier conversation with the household than "stored but filtered." Turning
-  it on scrubs what is already stored. The rule action `redact` stays as a
+- **Which calendars are pulled.** Decided: an include list per account. Each
+  `[[account]]` names its `email` and the `calendars` to sync; nothing else
+  is stored, and an account without either pulls nothing. This replaced
+  per-calendar redaction at ingest (`redact_calendars`): a calendar is now
+  either fully included or not pulled. The rule action `redact` stays as a
   display-only filter.
 - **Credential storage.** 0600 file under `StateDirectory` is the pragmatic
   answer for a single-host LAN service. systemd credentials with an encrypted

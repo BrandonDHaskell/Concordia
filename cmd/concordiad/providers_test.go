@@ -10,7 +10,7 @@ import (
 
 func TestOAuthConfigForGraph(t *testing.T) {
 	cfg := &config.Config{Graph: config.Graph{ClientID: "app-guid", Tenant: "organizations"}}
-	acct := config.Account{Provider: model.ProviderGraph, Name: "Work"}
+	acct := config.Account{Provider: model.ProviderGraph, Email: "a@example.com", Calendars: []string{"Calendar"}}
 
 	oc, err := oauthConfigFor(cfg, acct)
 	if err != nil {
@@ -26,9 +26,9 @@ func TestOAuthConfigForGraph(t *testing.T) {
 
 func TestOAuthConfigForGraphMissingClientID(t *testing.T) {
 	cfg := &config.Config{}
-	acct := config.Account{Provider: model.ProviderGraph, Name: "Work"}
+	acct := config.Account{Provider: model.ProviderGraph, Email: "a@example.com", Calendars: []string{"Calendar"}}
 	if _, err := oauthConfigFor(cfg, acct); err == nil {
-		t.Fatal("expected an error when [graph] client_id is unset")
+		t.Fatal("expected an error when [ms-graph] client_id is unset")
 	}
 }
 

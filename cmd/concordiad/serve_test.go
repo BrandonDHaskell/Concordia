@@ -59,7 +59,7 @@ func TestBuildServerServesFeedsAndDAV(t *testing.T) {
 			WindowFwd:  config.Duration(400 * 24 * time.Hour),
 		},
 		Serve:    config.Serve{SummaryPrefix: true},
-		Accounts: []config.Account{{Person: "alex", Provider: "google", Name: "Gmail"}},
+		Accounts: []config.Account{{Person: "alex", Provider: "google", Email: "alex@example.com", Calendars: []string{"Family"}}},
 		Views:    []config.View{{Name: "no-work", Predicate: "not tag:work"}},
 	}
 
