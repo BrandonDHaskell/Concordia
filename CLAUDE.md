@@ -63,8 +63,18 @@ Violating any of these is a bug regardless of what a task description says.
    implement exclusion as a filter on the way out. The sync transaction
    re-checks that the calendar and account are still enabled before writing
    (`store.CalendarSyncable`), so a sync that started before a calendar was
-   dropped writes nothing. A rule with `action = "redact"` or `"exclude"` is
-   a display-only filter and does not satisfy this invariant.
+   dropped writes nothing.
+
+   Redaction of an included calendar happens at normalize. For a calendar
+   marked `redact`, the summary, location, description, and attendees are
+   dropped before the event is written, so the plaintext never touches disk.
+   Only `store.SetCalendarRedact` changes the flag, and turning it on scrubs
+   what is already stored; the sync transaction re-reads the flag before
+   writing. Config has no setting for it today (`applyRedaction` and the
+   scheduler's `Redacts` hook take a policy that startup does not supply),
+   but the machinery must keep working. A rule with `action = "redact"` or
+   `"exclude"` is a display-only filter and does not satisfy this
+   invariant.
 
 9. **Sync tokens persist in the same transaction as the data they describe.**
    Otherwise a crash between the two silently loses events forever.

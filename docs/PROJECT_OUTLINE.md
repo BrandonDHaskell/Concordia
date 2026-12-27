@@ -154,9 +154,9 @@ Notes:
 - Calendars and accounts are disabled, never deleted, when a provider stops
   listing them or config drops them. Their rows stay but are not served. A
   calendar or account config drops also has its events deleted.
-- `calendars.redact` is unused since calendar redaction was replaced by the
-  `calendars` include list; the column stays because merged migrations are
-  never edited.
+- `redact` reduces a calendar's events to busy blocks at normalize and is
+  changed only through a scrub (`store.SetCalendarRedact`). Config has no
+  setting for it today, so it stays off unless code supplies a policy.
 
 ---
 
@@ -321,10 +321,10 @@ M0 through M2 is the useful core. M5 is where it stops being a demo.
 
 - **Which calendars are pulled.** Decided: an include list per account. Each
   `[[account]]` names its `email` and the `calendars` to sync; nothing else
-  is stored, and an account without either pulls nothing. This replaced
-  per-calendar redaction at ingest (`redact_calendars`): a calendar is now
-  either fully included or not pulled. The rule action `redact` stays as a
-  display-only filter.
+  is stored, and an account without either pulls nothing. Per-calendar
+  redaction at ingest is kept in the code but no longer set from config
+  (`redact_calendars` was removed), so an included calendar is stored in
+  full. The rule action `redact` stays as a display-only filter.
 - **Credential storage.** 0600 file under `StateDirectory` is the pragmatic
   answer for a single-host LAN service. systemd credentials with an encrypted
   blob is tidier. Decide before M2, since it shapes the `auth` package.

@@ -74,6 +74,12 @@ type Scheduler struct {
 	// that stops being included (a renamed calendar can start or stop
 	// matching). Nil includes every calendar.
 	Includes func(acct model.Account, cal model.Calendar) bool
+	// Redacts reports whether a calendar of acct is to be redacted at
+	// normalize. Discovery uses it for newly found calendars and to keep
+	// existing ones in step through SetCalendarRedact, which scrubs on the
+	// way in. Nil redacts nothing and leaves existing flags alone; config
+	// does not set it today.
+	Redacts func(acct model.Account, cal model.Calendar) bool
 	// Listed, when set, sees each account's full calendar listing after every
 	// discovery, so the caller can warn about config entries that match
 	// nothing. Nil does nothing.
@@ -199,6 +205,13 @@ func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerCon
 				log.Info("calendar no longer included, stopping")
 				return
 			}
+			if errors.Is(err, ErrRedactionChanged) {
+				// Not a failure: the calendar changed under the sync. Retry
+				// soon with the calendar reloaded.
+				log.Info("calendar redaction changed during sync, retrying")
+				delay = jitter(cfg.Jitter)
+				continue
+			}
 			failures++
 			report.Failures = failures
 			report.Degraded = failures >= cfg.DegradedAfter
@@ -285,6 +298,7 @@ func (sc *Scheduler) discover(ctx context.Context) {
 
 		for i := range listed {
 			listed[i].AccountID = acct.ID
+			listed[i].Redact = sc.Redacts != nil && sc.Redacts(acct, listed[i])
 		}
 		if sc.Listed != nil {
 			sc.Listed(acct, listed)
@@ -299,7 +313,7 @@ func (sc *Scheduler) discover(ctx context.Context) {
 			continue
 		}
 		for _, c := range ch.Added {
-			alog.Info("calendar discovered", "calendar_id", c.RemoteID, "calendar", c.DisplayName)
+			alog.Info("calendar discovered", "calendar_id", c.RemoteID, "calendar", c.DisplayName, "redact", c.Redact)
 		}
 		for _, c := range ch.Reenabled {
 			alog.Info("calendar listed again, re-enabled", "calendar_id", c.RemoteID, "calendar", c.DisplayName)
@@ -310,6 +324,26 @@ func (sc *Scheduler) discover(ctx context.Context) {
 
 		for _, c := range ch.Excluded {
 			alog.Info("calendar not included in config, its stored events deleted", "calendar_id", c.RemoteID, "calendar", c.DisplayName)
+		}
+
+		if sc.Redacts == nil {
+			continue
+		}
+		cals, err := sc.Store.Calendars(ctx, acct.ID)
+		if err != nil {
+			alog.Warn("discovery: reloading calendars", "err", err)
+			continue
+		}
+		for _, c := range cals {
+			want := sc.Redacts(acct, c)
+			if want == c.Redact {
+				continue
+			}
+			if _, err := sc.Store.SetCalendarRedact(ctx, c.ID, want); err != nil {
+				alog.Warn("discovery: updating redaction", "calendar_id", c.RemoteID, "err", err)
+				continue
+			}
+			alog.Info("calendar redaction changed", "calendar_id", c.RemoteID, "calendar", c.DisplayName, "redact", want)
 		}
 	}
 }

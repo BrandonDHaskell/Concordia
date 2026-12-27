@@ -25,6 +25,11 @@ import (
 // stored events were deleted. Nothing is written. The caller stops syncing it.
 var ErrCalendarExcluded = errors.New("syncer: calendar no longer included")
 
+// ErrRedactionChanged reports that the calendar's redact flag changed while the
+// sync was fetching, so its events were normalized under the wrong policy.
+// Nothing is written; the caller retries with the calendar reloaded.
+var ErrRedactionChanged = errors.New("syncer: calendar redaction changed during sync")
+
 // Normalizer turns a raw provider event into a model.Event. normalize.Event
 // satisfies it.
 type Normalizer func(providerKind string, raw provider.RawEvent, cal model.Calendar) (model.Event, error)
@@ -113,6 +118,16 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 		}
 		if !ok {
 			return ErrCalendarExcluded
+		}
+		// Likewise redaction may have been turned on since, scrubbing what
+		// was stored; writing events normalized without it would put
+		// plaintext back.
+		redact, err := s.Store.CalendarRedact(ctx, tx, cal.ID)
+		if err != nil {
+			return err
+		}
+		if redact != cal.Redact {
+			return ErrRedactionChanged
 		}
 
 		// wrote tracks whether stored events changed. An empty delta only

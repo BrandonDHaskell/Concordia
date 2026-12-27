@@ -92,6 +92,9 @@ func Google(raw provider.RawEvent, cal model.Calendar) (model.Event, error) {
 		ev.EXDates = nil
 	}
 
+	if cal.Redact {
+		redact(&ev)
+	}
 	return ev, nil
 }
 

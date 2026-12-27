@@ -352,3 +352,22 @@ func TestEnablementChangesBumpChangeSeq(t *testing.T) {
 		}
 	}
 }
+
+func TestCalendarRedactInTx(t *testing.T) {
+	s, ctx := migratedStore(t)
+	cal := calendarFixture(t, ctx, s)
+	if _, err := s.SetCalendarRedact(ctx, cal.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	inTx(t, ctx, s, func(tx *sql.Tx) error {
+		got, err := s.CalendarRedact(ctx, tx, cal.ID)
+		if err != nil || !got {
+			t.Errorf("CalendarRedact = %v, %v; want true", got, err)
+		}
+		return nil
+	})
+}
+
+// Disabling, re-enabling or renaming a calendar, or changing which accounts
+// are enabled, changes what is served, so it bumps change_seq for open web
+// views and the CalDAV cache. A no-op reconcile does not.

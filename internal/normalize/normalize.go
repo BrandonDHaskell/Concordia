@@ -1,6 +1,10 @@
 // Package normalize converts provider payloads into model.Event. Provider
 // quirks are absorbed here (Google's dateTime vs date split, its recurrence
 // line array) and provider vocabulary does not leak past this package.
+//
+// Redaction happens here: for a calendar marked redact, the summary and
+// location are replaced and the raw payload is dropped before the event is
+// returned, so plaintext detail never reaches disk.
 package normalize
 
 import (
@@ -12,7 +16,7 @@ import (
 	"github.com/bhaskell/Concordia/internal/provider"
 )
 
-// RedactedSummary is the summary a redact rule serves in place of the title.
+// RedactedSummary is what a redacted event's summary becomes.
 const RedactedSummary = model.RedactedSummary
 
 // Event normalizes one raw event from the named provider.
@@ -25,6 +29,12 @@ func Event(providerKind string, raw provider.RawEvent, cal model.Calendar) (mode
 	default:
 		return model.Event{}, fmt.Errorf("normalize: no normalizer for provider %q", providerKind)
 	}
+}
+
+func redact(e *model.Event) {
+	e.Summary = RedactedSummary
+	e.Location = ""
+	e.Raw = nil
 }
 
 // tagSlug normalizes a provider label into a tag: lowercase, with runs of

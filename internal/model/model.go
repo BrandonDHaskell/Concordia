@@ -34,5 +34,9 @@ type Calendar struct {
 	SyncToken   string
 	LastSyncAt  time.Time
 	LastError   string
-	Enabled     bool
+	// Redact marks a calendar whose events are reduced to busy blocks at
+	// normalize (invariant 8). Nothing in config sets it today; see
+	// store.SetCalendarRedact.
+	Redact  bool
+	Enabled bool
 }

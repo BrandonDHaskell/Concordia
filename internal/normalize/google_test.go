@@ -12,7 +12,7 @@ func raw(body string) provider.RawEvent {
 	return provider.RawEvent{RemoteID: "fallback-id", ETag: `"etag"`, Body: []byte(body)}
 }
 
-var plainCal = model.Calendar{ID: 7}
+var plainCal = model.Calendar{ID: 7, Redact: false}
 
 func TestGoogleTimedEvent(t *testing.T) {
 	ev, err := Google(raw(`{
@@ -201,5 +201,42 @@ func TestEventDispatch(t *testing.T) {
 	}
 	if _, err := Event(model.ProviderGoogle, raw(`{"id":"x","status":"confirmed","start":{"date":"2026-01-01"}}`), plainCal); err != nil {
 		t.Fatalf("google dispatch: %v", err)
+	}
+}
+
+func TestGoogleColorTagSurvivesRedaction(t *testing.T) {
+	ev, _ := Google(raw(`{
+		"id": "e", "status": "confirmed", "summary": "Therapy", "colorId": "3",
+		"start": {"dateTime": "2026-09-10T09:00:00-07:00", "timeZone": "America/Los_Angeles"},
+		"end":   {"dateTime": "2026-09-10T10:00:00-07:00", "timeZone": "America/Los_Angeles"}
+	}`), model.Calendar{ID: 1, Redact: true})
+	if ev.Summary != RedactedSummary {
+		t.Fatal("not redacted")
+	}
+	if len(ev.SourceTags) != 1 || ev.SourceTags[0] != "grape" {
+		t.Errorf("color tag dropped by redaction: %v", ev.SourceTags)
+	}
+}
+
+func TestGoogleRedaction(t *testing.T) {
+	body := `{
+		"id": "secret", "iCalUID": "s@google.com", "status": "confirmed",
+		"summary": "Board meeting: layoffs", "location": "Exec suite",
+		"start": {"dateTime": "2026-09-10T09:00:00-07:00", "timeZone": "America/Los_Angeles"},
+		"end":   {"dateTime": "2026-09-10T10:00:00-07:00", "timeZone": "America/Los_Angeles"}
+	}`
+	ev, err := Google(raw(body), model.Calendar{ID: 3, Redact: true})
+	if err != nil {
+		t.Fatalf("Google: %v", err)
+	}
+	if ev.Summary != RedactedSummary || ev.Location != "" {
+		t.Errorf("not redacted: summary=%q location=%q", ev.Summary, ev.Location)
+	}
+	if ev.Raw != nil {
+		t.Error("raw payload retained for a redacted calendar")
+	}
+	// Time survives so it can still show as a busy block.
+	if ev.Start.IsZero() {
+		t.Error("redaction dropped the time")
 	}
 }

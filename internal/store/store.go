@@ -39,7 +39,8 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		"&_pragma=foreign_keys(ON)" +
 		"&_pragma=synchronous(NORMAL)" +
 		// Zero freed pages so events purged from a calendar config no longer
-		// includes do not linger in the file.
+		// includes, and text scrubbed by SetCalendarRedact, do not linger in
+		// the file.
 		"&_pragma=secure_delete(ON)" +
 		// BEGIN IMMEDIATE: a transaction takes the write lock up front, and
 		// busy_timeout applies while it waits. A deferred transaction that

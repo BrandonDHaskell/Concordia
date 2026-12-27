@@ -73,6 +73,9 @@ func Graph(raw provider.RawEvent, cal model.Calendar) (model.Event, error) {
 		return model.Event{}, fmt.Errorf("normalize graph %s: %w", id, err)
 	}
 
+	if cal.Redact {
+		redact(&ev)
+	}
 	return ev, nil
 }
 
