@@ -1,0 +1,29 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(event)",
+  "value": [
+    {
+      "@odata.etag": "W/\"ev3v2\"",
+      "id": "EV3_OCC_20260914",
+      "iCalUId": "ical-series",
+      "subject": "Weekly review (renamed)",
+      "type": "occurrence",
+      "seriesMasterId": "SERIES1",
+      "isAllDay": false,
+      "isCancelled": false,
+      "start": { "dateTime": "2026-09-14T17:00:00.0000000", "timeZone": "UTC" },
+      "end":   { "dateTime": "2026-09-14T17:30:00.0000000", "timeZone": "UTC" }
+    },
+    {
+      "@odata.etag": "W/\"ev3v2b\"",
+      "id": "EV3_OCC_20260921",
+      "iCalUId": "ical-series",
+      "subject": "Weekly review (renamed)",
+      "type": "occurrence",
+      "seriesMasterId": "SERIES1",
+      "isAllDay": false,
+      "isCancelled": false,
+      "start": { "dateTime": "2026-09-21T17:00:00.0000000", "timeZone": "UTC" },
+      "end":   { "dateTime": "2026-09-21T17:30:00.0000000", "timeZone": "UTC" }
+    }
+  ]
+}

@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -97,6 +98,160 @@ func TestSyncFullPaginatesAndSkipsSeriesMaster(t *testing.T) {
 	if len(d.Deleted) != 0 || d.FullResync {
 		t.Errorf("deleted=%v full=%v", d.Deleted, d.FullResync)
 	}
+
+	// The occurrence arrived with only its times; the master came after it.
+	occ := bodyOf(t, d.Changed[2])
+	if occ.Subject != "Weekly review" || occ.Location.DisplayName != "Room 4" || occ.ShowAs != "busy" {
+		t.Errorf("occurrence not filled from its series: %+v", occ)
+	}
+	if len(occ.Categories) != 1 || occ.Categories[0] != "Planning" {
+		t.Errorf("categories = %v, want [Planning]", occ.Categories)
+	}
+	if occ.Start.DateTime != "2026-09-21T17:00:00.0000000" {
+		t.Errorf("start = %q, the occurrence's own time must win over the master's", occ.Start.DateTime)
+	}
+	if strings.Contains(string(d.Changed[2].Body), "Agenda notes") {
+		t.Error("series body copied into the occurrence")
+	}
+}
+
+type filledBody struct {
+	ID       string `json:"id"`
+	Subject  string `json:"subject"`
+	IsAllDay *bool  `json:"isAllDay"`
+	ShowAs   string `json:"showAs"`
+	Location struct {
+		DisplayName string `json:"displayName"`
+	} `json:"location"`
+	Categories []string `json:"categories"`
+	Start      struct {
+		DateTime string `json:"dateTime"`
+	} `json:"start"`
+}
+
+func bodyOf(t *testing.T, e provider.RawEvent) filledBody {
+	t.Helper()
+	var b filledBody
+	if err := json.Unmarshal(e.Body, &b); err != nil {
+		t.Fatalf("decoding %s: %v", e.RemoteID, err)
+	}
+	return b
+}
+
+func TestSyncFillsAllDaySeriesAndKeepsExceptions(t *testing.T) {
+	srv := fakeGraph(t, func(w http.ResponseWriter, r *http.Request, serve func(string)) {
+		if !strings.Contains(r.URL.Path, "calendarView/delta") {
+			t.Fatalf("unexpected request %s: the master is in the delta", r.URL.Path)
+		}
+		serve("delta_allday_series.json")
+	})
+	p := newProvider(t, srv)
+
+	d, _, err := p.Sync(context.Background(), testCal, "")
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if got := changedIDs(d.Changed); strings.Join(got, ",") != "AD_OCC_20261224,AD_EXC_20271224" {
+		t.Fatalf("changed = %v", got)
+	}
+	occ := bodyOf(t, d.Changed[0])
+	if occ.Subject != "Celebration" || occ.IsAllDay == nil || !*occ.IsAllDay {
+		t.Errorf("all-day occurrence = %+v, want the series title and isAllDay", occ)
+	}
+	if exc := bodyOf(t, d.Changed[1]); exc.Subject != "Moved celebration" {
+		t.Errorf("exception subject = %q, its own title must not be overwritten", exc.Subject)
+	}
+}
+
+func TestSyncIncrementalRereadsEditedSeriesAndFetchesMissingMaster(t *testing.T) {
+	var masterGets, instanceGets int
+	srv := fakeGraph(t, func(w http.ResponseWriter, r *http.Request, serve func(string)) {
+		switch {
+		case strings.Contains(r.URL.Path, "calendarView/delta"):
+			serve("delta_series_incremental.json")
+		case strings.HasSuffix(r.URL.Path, "/me/events/SERIES1/instances"):
+			instanceGets++
+			if r.URL.Query().Get("startDateTime") == "" || r.URL.Query().Get("endDateTime") == "" {
+				t.Error("instances request missing its window")
+			}
+			serve("instances_series1.json")
+		case strings.HasSuffix(r.URL.Path, "/me/events/SERIES9"):
+			masterGets++
+			serve("event_series9.json")
+		default:
+			t.Fatalf("unexpected request %s", r.URL.Path)
+		}
+		if r.Method != http.MethodGet {
+			t.Errorf("method %s: the provider is read-only", r.Method)
+		}
+	})
+	p := newProvider(t, srv)
+
+	d, next, err := p.Sync(context.Background(), testCal, "DELTA1")
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if next != "DELTA2" || instanceGets != 1 || masterGets != 1 {
+		t.Errorf("next=%q instanceGets=%d masterGets=%d", next, instanceGets, masterGets)
+	}
+	got := map[string]string{}
+	for _, e := range d.Changed {
+		got[e.RemoteID] = bodyOf(t, e).Subject
+	}
+	want := map[string]string{
+		"S9_OCC_20260915":  "Swim practice",
+		"EV3_OCC_20260914": "Weekly review (renamed)",
+		"EV3_OCC_20260921": "Weekly review (renamed)",
+	}
+	if len(got) != len(want) || len(d.Changed) != len(want) {
+		t.Fatalf("changed = %v, want %v", got, want)
+	}
+	for id, subj := range want {
+		if got[id] != subj {
+			t.Errorf("%s subject = %q, want %q", id, got[id], subj)
+		}
+	}
+}
+
+func TestSyncMissingMasterKeepsOccurrence(t *testing.T) {
+	srv := fakeGraph(t, func(w http.ResponseWriter, r *http.Request, serve func(string)) {
+		switch {
+		case strings.Contains(r.URL.Path, "calendarView/delta"):
+			serve("delta_series_incremental.json")
+		case strings.HasSuffix(r.URL.Path, "/instances"):
+			serve("instances_series1.json")
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(`{"error":{"code":"ErrorItemNotFound"}}`))
+		}
+	})
+	p := newProvider(t, srv)
+
+	d, _, err := p.Sync(context.Background(), testCal, "DELTA1")
+	if err != nil {
+		t.Fatalf("Sync: %v, a deleted series must not fail the calendar", err)
+	}
+	if len(d.Changed) != 3 {
+		t.Errorf("changed = %v", changedIDs(d.Changed))
+	}
+}
+
+func TestSyncMasterFetchErrorFailsSync(t *testing.T) {
+	srv := fakeGraph(t, func(w http.ResponseWriter, r *http.Request, serve func(string)) {
+		switch {
+		case strings.Contains(r.URL.Path, "calendarView/delta"):
+			serve("delta_series_incremental.json")
+		case strings.HasSuffix(r.URL.Path, "/instances"):
+			serve("instances_series1.json")
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	})
+	p := newProvider(t, srv)
+
+	if _, _, err := p.Sync(context.Background(), testCal, "DELTA1"); err == nil {
+		t.Fatal("Sync succeeded; an untitled occurrence must not be stored with the token advanced")
+	}
 }
 
 func TestSyncIncrementalRemovalAndCancellation(t *testing.T) {
@@ -167,6 +322,10 @@ func TestSyncRetriesOnThrottle(t *testing.T) {
 			w.Write([]byte(`{"error":{"code":"TooManyRequests"}}`))
 			return
 		}
+		if strings.HasSuffix(r.URL.Path, "/instances") {
+			serve("instances_series1.json")
+			return
+		}
 		serve("delta_page2.json")
 	})
 	p := newProvider(t, srv)
@@ -175,10 +334,10 @@ func TestSyncRetriesOnThrottle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Sync: %v", err)
 	}
-	if calls != 2 {
-		t.Errorf("calls = %d, want 2 (one throttled, one ok)", calls)
+	if calls != 3 {
+		t.Errorf("calls = %d, want 3 (one throttled, the delta, the series instances)", calls)
 	}
-	if next != "DELTA1" || len(d.Changed) != 1 {
+	if next != "DELTA1" || len(d.Changed) != 2 {
 		t.Errorf("after retry: next=%q changed=%d", next, len(d.Changed))
 	}
 }

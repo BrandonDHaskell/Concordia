@@ -1,0 +1,42 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(event)",
+  "@odata.deltaLink": "{{BASE}}/me/calendars/cal1/calendarView/delta?$deltatoken=DELTA1",
+  "value": [
+    {
+      "@odata.etag": "W/\"adocc1\"",
+      "@odata.type": "#microsoft.graph.event",
+      "id": "AD_OCC_20261224",
+      "type": "occurrence",
+      "seriesMasterId": "SERIESAD",
+      "start": { "dateTime": "2026-12-24T00:00:00.0000000", "timeZone": "UTC" },
+      "end":   { "dateTime": "2026-12-25T00:00:00.0000000", "timeZone": "UTC" }
+    },
+    {
+      "@odata.etag": "W/\"adexc1\"",
+      "id": "AD_EXC_20271224",
+      "iCalUId": "ical-ad",
+      "subject": "Moved celebration",
+      "type": "exception",
+      "seriesMasterId": "SERIESAD",
+      "isAllDay": true,
+      "isCancelled": false,
+      "start": { "dateTime": "2026-12-26T00:00:00.0000000", "timeZone": "UTC" },
+      "end":   { "dateTime": "2026-12-27T00:00:00.0000000", "timeZone": "UTC" }
+    },
+    {
+      "@odata.etag": "W/\"admaster1\"",
+      "id": "SERIESAD",
+      "iCalUId": "ical-ad",
+      "subject": "Celebration",
+      "type": "seriesMaster",
+      "isAllDay": true,
+      "isCancelled": false,
+      "start": { "dateTime": "2025-12-24T00:00:00.0000000", "timeZone": "UTC" },
+      "end":   { "dateTime": "2025-12-25T00:00:00.0000000", "timeZone": "UTC" },
+      "recurrence": {
+        "pattern": { "type": "absoluteYearly", "interval": 1, "month": 12, "dayOfMonth": 24 },
+        "range": { "type": "noEnd", "startDate": "2025-12-24" }
+      }
+    }
+  ]
+}

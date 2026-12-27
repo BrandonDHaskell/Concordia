@@ -1,7 +1,9 @@
 // Package graph is the read-only Microsoft Graph calendar provider. It uses
 // calendarView/delta, which expands recurrences server-side, so events reach
 // the store as individual occurrences and the local expander is a no-op for
-// them. Plain net/http, no SDK.
+// them. The delta sends each occurrence with only its times; the provider
+// fills in the series details from the master before returning it. Plain
+// net/http, no SDK, GET only.
 package graph
 
 import (
@@ -35,6 +37,10 @@ const (
 // errSyncTokenExpired is Graph's "the delta token is too old" (HTTP 410),
 // which requires a full resync.
 var errSyncTokenExpired = errors.New("graph: sync token expired")
+
+// errNotFound is an HTTP 404, such as a series master deleted between the
+// delta and the follow-up GET.
+var errNotFound = errors.New("graph: not found")
 
 // Provider talks to one Microsoft account. Sync may be called for any calendar
 // in that account.
@@ -112,6 +118,12 @@ func (p *Provider) delta(ctx context.Context, cal model.Calendar, token string) 
 	next := p.firstDeltaURL(cal.RemoteID, token)
 
 	var d provider.Delta
+	// Series masters carry the title, location, and all-day flag that
+	// calendarView/delta leaves off each occurrence. They are kept for the
+	// fill pass below and never stored themselves.
+	masters := map[string]json.RawMessage{}
+	var changedMasters []string
+	var nextToken string
 	for next != "" {
 		page, err := p.get(ctx, next)
 		if err != nil {
@@ -130,8 +142,8 @@ func (p *Provider) delta(ctx context.Context, cal model.Calendar, token string) 
 				continue
 			}
 			if m.Type == "seriesMaster" {
-				// calendarView already expands the series; the master is not
-				// an occurrence and must not be stored.
+				masters[m.ID] = append(json.RawMessage(nil), raw...)
+				changedMasters = append(changedMasters, m.ID)
 				continue
 			}
 			d.Changed = append(d.Changed, provider.RawEvent{
@@ -140,23 +152,154 @@ func (p *Provider) delta(ctx context.Context, cal model.Calendar, token string) 
 				Body:     append([]byte(nil), raw...),
 			})
 		}
+		next = page.NextLink
+		if next == "" {
+			nextToken = deltaToken(page.DeltaLink)
+		}
+	}
 
-		if page.NextLink != "" {
-			next = page.NextLink
+	// An incremental delta can report an edited series with only its master,
+	// so its occurrences are re-read. A full sync already holds every
+	// occurrence in the window.
+	if token != "" {
+		for _, id := range changedMasters {
+			insts, err := p.instances(ctx, id)
+			if err != nil {
+				return provider.Delta{}, "", err
+			}
+			d.Changed = append(d.Changed, insts...)
+		}
+		d.Changed = dedupeChanged(d.Changed)
+	}
+
+	if err := p.fillFromSeries(ctx, cal, d.Changed, masters); err != nil {
+		return provider.Delta{}, "", err
+	}
+	return d, nextToken, nil
+}
+
+// seriesFields are the series-level properties an occurrence inherits from its
+// master when calendarView/delta leaves them off. They are the ones normalize
+// reads; the master's body and attendees are deliberately not copied.
+var seriesFields = []string{
+	"subject", "location", "categories", "isAllDay", "showAs",
+	"sensitivity", "iCalUId", "lastModifiedDateTime",
+}
+
+// fillFromSeries completes each sparse occurrence (calendarView/delta sends
+// only its id, times, and seriesMasterId) with its master's series fields. A
+// master missing from this delta is fetched with a GET.
+func (p *Provider) fillFromSeries(ctx context.Context, cal model.Calendar, evs []provider.RawEvent, masters map[string]json.RawMessage) error {
+	for i := range evs {
+		var occ map[string]json.RawMessage
+		if err := json.Unmarshal(evs[i].Body, &occ); err != nil {
+			return fmt.Errorf("graph: decoding occurrence %s: %w", evs[i].RemoteID, err)
+		}
+		var masterID string
+		if raw, ok := occ["seriesMasterId"]; ok {
+			_ = json.Unmarshal(raw, &masterID)
+		}
+		if _, hasSubject := occ["subject"]; masterID == "" || hasSubject {
 			continue
 		}
-		return d, deltaToken(page.DeltaLink), nil
+
+		master, ok := masters[masterID]
+		if !ok {
+			b, err := p.getRaw(ctx, fmt.Sprintf("%s/me/events/%s", p.baseURL, url.PathEscape(masterID)))
+			if errors.Is(err, errNotFound) {
+				// The series is gone; its occurrences arrive as removals in a
+				// later delta. Storing this one untitled beats losing the sync.
+				p.log.Warn("graph series master not found", "calendar_id", cal.RemoteID)
+				masters[masterID] = nil
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			master = b
+			masters[masterID] = master
+		}
+		if master == nil {
+			continue
+		}
+
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(master, &fields); err != nil {
+			return fmt.Errorf("graph: decoding series master: %w", err)
+		}
+		for _, k := range seriesFields {
+			if v, ok := fields[k]; ok {
+				if _, own := occ[k]; !own {
+					occ[k] = v
+				}
+			}
+		}
+		body, err := json.Marshal(occ)
+		if err != nil {
+			return fmt.Errorf("graph: encoding occurrence %s: %w", evs[i].RemoteID, err)
+		}
+		evs[i].Body = body
 	}
-	return d, "", nil
+	return nil
+}
+
+// instances lists a series' occurrences over the provider's window.
+func (p *Provider) instances(ctx context.Context, masterID string) ([]provider.RawEvent, error) {
+	start, end := p.window()
+	q := url.Values{}
+	q.Set("startDateTime", start)
+	q.Set("endDateTime", end)
+	next := fmt.Sprintf("%s/me/events/%s/instances?%s", p.baseURL, url.PathEscape(masterID), q.Encode())
+
+	var out []provider.RawEvent
+	for next != "" {
+		page, err := p.get(ctx, next)
+		if err != nil {
+			return nil, err
+		}
+		for _, raw := range page.Value {
+			var m itemMeta
+			if err := json.Unmarshal(raw, &m); err != nil {
+				return nil, fmt.Errorf("graph: decoding instance: %w", err)
+			}
+			if m.ID == "" || m.IsCancelled {
+				continue
+			}
+			out = append(out, provider.RawEvent{RemoteID: m.ID, ETag: m.ETag, Body: append([]byte(nil), raw...)})
+		}
+		next = page.NextLink
+	}
+	return out, nil
+}
+
+// dedupeChanged keeps the last copy of each event id, in first-seen order, so
+// a re-read instance replaces the delta's copy of the same occurrence.
+func dedupeChanged(evs []provider.RawEvent) []provider.RawEvent {
+	idx := make(map[string]int, len(evs))
+	out := evs[:0:0]
+	for _, e := range evs {
+		if i, ok := idx[e.RemoteID]; ok {
+			out[i] = e
+			continue
+		}
+		idx[e.RemoteID] = len(out)
+		out = append(out, e)
+	}
+	return out
+}
+
+func (p *Provider) window() (start, end string) {
+	now := p.now().UTC()
+	return now.Add(-p.windowBack).Format(time.RFC3339), now.Add(p.windowFwd).Format(time.RFC3339)
 }
 
 func (p *Provider) firstDeltaURL(calendarID, token string) string {
 	base := fmt.Sprintf("%s/me/calendars/%s/calendarView/delta", p.baseURL, url.PathEscape(calendarID))
 	q := url.Values{}
 	if token == "" {
-		now := p.now().UTC()
-		q.Set("startDateTime", now.Add(-p.windowBack).Format(time.RFC3339))
-		q.Set("endDateTime", now.Add(p.windowFwd).Format(time.RFC3339))
+		start, end := p.window()
+		q.Set("startDateTime", start)
+		q.Set("endDateTime", end)
 	} else {
 		q.Set("$deltatoken", token)
 	}
@@ -276,6 +419,10 @@ func (p *Provider) attempt(ctx context.Context, u string) (body []byte, retry bo
 	case resp.StatusCode == http.StatusUnauthorized:
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		return nil, false, 0, fmt.Errorf("graph: HTTP 401: %s: %w", strings.TrimSpace(string(snippet)), provider.ErrUnauthorized)
+
+	case resp.StatusCode == http.StatusNotFound:
+		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return nil, false, 0, fmt.Errorf("graph: %s: %w", strings.TrimSpace(string(snippet)), errNotFound)
 
 	case resp.StatusCode == http.StatusGone:
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))

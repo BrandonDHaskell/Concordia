@@ -1,0 +1,30 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(event)",
+  "@odata.deltaLink": "{{BASE}}/me/calendars/cal1/calendarView/delta?$deltatoken=DELTA2",
+  "value": [
+    {
+      "@odata.etag": "W/\"masterv2\"",
+      "id": "SERIES1",
+      "iCalUId": "ical-series",
+      "subject": "Weekly review (renamed)",
+      "type": "seriesMaster",
+      "isAllDay": false,
+      "isCancelled": false,
+      "start": { "dateTime": "2026-09-07T17:00:00.0000000", "timeZone": "UTC" },
+      "end":   { "dateTime": "2026-09-07T17:30:00.0000000", "timeZone": "UTC" },
+      "recurrence": {
+        "pattern": { "type": "weekly", "interval": 1, "daysOfWeek": ["monday"] },
+        "range": { "type": "noEnd", "startDate": "2026-09-07" }
+      }
+    },
+    {
+      "@odata.etag": "W/\"s9occ2\"",
+      "@odata.type": "#microsoft.graph.event",
+      "id": "S9_OCC_20260915",
+      "type": "occurrence",
+      "seriesMasterId": "SERIES9",
+      "start": { "dateTime": "2026-09-15T08:00:00.0000000", "timeZone": "UTC" },
+      "end":   { "dateTime": "2026-09-15T09:00:00.0000000", "timeZone": "UTC" }
+    }
+  ]
+}
