@@ -110,6 +110,7 @@ func New(cfg Config) *Server {
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
+	s.srv.RegisterOnShutdown(s.hub.stop)
 	return s
 }
 

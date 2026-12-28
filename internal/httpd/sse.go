@@ -13,11 +13,19 @@ import (
 type hub struct {
 	mu   sync.Mutex
 	subs map[chan string]struct{}
+	// done closes when the server starts shutting down. http.Server.Shutdown
+	// waits for active requests and does not cancel their contexts, so an
+	// open event stream would hold shutdown until its deadline.
+	done     chan struct{}
+	stopOnce sync.Once
 }
 
 func newHub() *hub {
-	return &hub{subs: make(map[chan string]struct{})}
+	return &hub{subs: make(map[chan string]struct{}), done: make(chan struct{})}
 }
+
+// stop ends every event stream. It is safe to call more than once.
+func (h *hub) stop() { h.stopOnce.Do(func() { close(h.done) }) }
 
 func (h *hub) subscribe() chan string {
 	ch := make(chan string, 1)
@@ -106,6 +114,8 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-s.hub.done:
 			return
 		case msg := <-ch:
 			fmt.Fprintf(w, "event: change\ndata: %s\n\n", msg)
