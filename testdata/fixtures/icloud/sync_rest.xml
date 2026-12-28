@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<multistatus xmlns="DAV:">
+  <response>
+    <href>/1234567890/calendars/home/birthday.ics</href>
+    <propstat>
+      <prop><getetag>"mk2v6"</getetag></prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <sync-token>DONE-2</sync-token>
+</multistatus>

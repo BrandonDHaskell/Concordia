@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<multistatus xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+  <response>
+    <href>/1234567890/calendars/home/standup.ics</href>
+    <propstat>
+      <prop>
+        <getetag>"mk2v1"</getetag>
+        <C:calendar-data><![CDATA[BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Example//Test//EN
+BEGIN:VEVENT
+UID:standup@example.com
+DTSTAMP:20260901T000000Z
+DTSTART;TZID=America/Los_Angeles:20260907T100000
+DTEND;TZID=America/Los_Angeles:20260907T103000
+RRULE:FREQ=WEEKLY;BYDAY=MO
+SUMMARY:Standup
+END:VEVENT
+BEGIN:VEVENT
+UID:standup@example.com
+DTSTAMP:20260901T000000Z
+RECURRENCE-ID;TZID=America/Los_Angeles:20260914T100000
+DTSTART;TZID=America/Los_Angeles:20260915T100000
+DTEND;TZID=America/Los_Angeles:20260915T103000
+SUMMARY:Standup (moved)
+END:VEVENT
+END:VCALENDAR
+]]></C:calendar-data>
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/1234567890/calendars/home/birthday.ics</href>
+    <propstat>
+      <prop>
+        <getetag>"mk2v2"</getetag>
+        <C:calendar-data>BEGIN:VCALENDAR&#13;
+VERSION:2.0&#13;
+PRODID:-//Example//Test//EN&#13;
+BEGIN:VEVENT&#13;
+UID:birthday@example.com&#13;
+DTSTAMP:20260901T000000Z&#13;
+DTSTART;VALUE=DATE:20260910&#13;
+RRULE:FREQ=YEARLY&#13;
+SUMMARY:Sam &amp; Alex anniversary&#13;
+END:VEVENT&#13;
+END:VCALENDAR&#13;
+</C:calendar-data>
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/1234567890/calendars/home/task.ics</href>
+    <propstat>
+      <prop>
+        <getetag>"mk2v3"</getetag>
+        <C:calendar-data>BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Example//Test//EN
+BEGIN:VTODO
+UID:task@example.com
+DTSTAMP:20260901T000000Z
+SUMMARY:Buy milk
+END:VTODO
+END:VCALENDAR
+</C:calendar-data>
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+</multistatus>
