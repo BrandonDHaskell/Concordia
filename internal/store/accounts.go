@@ -199,28 +199,58 @@ func (s *Store) CalendarRedact(ctx context.Context, tx *sql.Tx, calID int64) (bo
 	return redact != 0, nil
 }
 
+// CalendarSyncable reports, inside tx, whether a calendar and its account are
+// both still enabled. A sync checks it before writing, so events fetched
+// before config stopped including the calendar are not written after the
+// purge. The transaction holds the write lock, so the answer cannot change
+// before it commits.
+func (s *Store) CalendarSyncable(ctx context.Context, tx *sql.Tx, calID int64) (bool, error) {
+	var ok int
+	err := tx.QueryRowContext(ctx, `
+		SELECT c.enabled AND a.enabled FROM calendars c
+		JOIN accounts a ON a.id = c.account_id WHERE c.id = ?`, calID).Scan(&ok)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: reading enabled for calendar %d: %w", calID, err)
+	}
+	return ok != 0, nil
+}
+
 // CalendarChanges reports what ReconcileCalendars did, for logging.
 type CalendarChanges struct {
 	Added     []model.Calendar
 	Disabled  []model.Calendar
 	Reenabled []model.Calendar
+	// Excluded holds stored calendars that config no longer includes. Their
+	// events were deleted and their sync state cleared.
+	Excluded []model.Calendar
 }
 
 // ReconcileCalendars makes an account's stored calendars match a fresh listing
-// from its provider, in one transaction. A calendar new to the store is
-// inserted with the listing's DisplayName and Redact, so a calendar configured
-// for redaction is redacted from its first sync. A listed calendar has its
-// name updated and is enabled. A stored calendar missing from the listing is
-// disabled, not deleted: its events stay, unserved, until it reappears.
+// from its provider, in one transaction. include reports whether config
+// includes a calendar; nil includes every one.
+//
+// A listed calendar that is included is stored (or renamed) and enabled. A
+// listed calendar that is not included is never stored: if it was, its events
+// are deleted, its sync token and status cleared, and it is disabled, so
+// nothing from it stays on disk and including it again starts with a full
+// sync. A stored calendar missing from the listing is disabled, not deleted:
+// its events stay, unserved, until it reappears.
+//
+// A calendar new to the store takes the listing's Redact, so a calendar marked
+// for redaction is redacted from its first sync. The redact flag of an
+// existing calendar is left alone; SetCalendarRedact owns it.
 //
 // An empty listing disables nothing, since a provider glitch that returns no
-// calendars must not hide a whole account. The redact flag of an existing
-// calendar is left alone; SetCalendarRedact owns it.
+// calendars must not hide a whole account.
 //
-// A disable, re-enable, or rename changes what is served (and the calendar
-// name inside every served event), so it bumps change_seq.
-func (s *Store) ReconcileCalendars(ctx context.Context, accountID int64, listed []model.Calendar) (CalendarChanges, error) {
+// A disable, exclusion, re-enable, or rename changes what is served (and the
+// calendar name inside every served event), so it bumps change_seq.
+func (s *Store) ReconcileCalendars(ctx context.Context, accountID int64, listed []model.Calendar, include func(model.Calendar) bool) (CalendarChanges, error) {
 	var ch CalendarChanges
+	purged := false
 	err := s.WithTx(ctx, func(tx *sql.Tx) error {
 		renamed := false
 		rows, err := tx.QueryContext(ctx, `
@@ -243,8 +273,12 @@ func (s *Store) ReconcileCalendars(ctx context.Context, accountID int64, listed 
 		seen := make(map[string]bool, len(listed))
 		for _, c := range listed {
 			seen[c.RemoteID] = true
+			included := include == nil || include(c)
 			old, ok := byRemote[c.RemoteID]
-			if !ok {
+			switch {
+			case !ok && !included:
+				continue
+			case !ok:
 				c.AccountID, c.Enabled = accountID, true
 				if err := tx.QueryRowContext(ctx, `
 					INSERT INTO calendars (account_id, remote_id, display_name, redact, enabled)
@@ -254,17 +288,27 @@ func (s *Store) ReconcileCalendars(ctx context.Context, accountID int64, listed 
 					return fmt.Errorf("store: adding calendar %q: %w", c.RemoteID, err)
 				}
 				ch.Added = append(ch.Added, c)
-				continue
-			}
-			if _, err := tx.ExecContext(ctx, `
-				UPDATE calendars SET display_name = ?, enabled = 1 WHERE id = ?`,
-				c.DisplayName, old.ID); err != nil {
-				return fmt.Errorf("store: updating calendar %q: %w", c.RemoteID, err)
-			}
-			renamed = renamed || old.DisplayName != c.DisplayName
-			if !old.Enabled {
-				old.DisplayName, old.Enabled = c.DisplayName, true
-				ch.Reenabled = append(ch.Reenabled, old)
+			case !included:
+				n, err := purgeCalendar(ctx, tx, old.ID)
+				if err != nil {
+					return err
+				}
+				if old.Enabled || n > 0 {
+					purged = purged || n > 0
+					old.Enabled = false
+					ch.Excluded = append(ch.Excluded, old)
+				}
+			default:
+				if _, err := tx.ExecContext(ctx, `
+					UPDATE calendars SET display_name = ?, enabled = 1 WHERE id = ?`,
+					c.DisplayName, old.ID); err != nil {
+					return fmt.Errorf("store: updating calendar %q: %w", c.RemoteID, err)
+				}
+				renamed = renamed || old.DisplayName != c.DisplayName
+				if !old.Enabled {
+					old.DisplayName, old.Enabled = c.DisplayName, true
+					ch.Reenabled = append(ch.Reenabled, old)
+				}
 			}
 		}
 
@@ -273,12 +317,93 @@ func (s *Store) ReconcileCalendars(ctx context.Context, accountID int64, listed 
 				return err
 			}
 		}
-		if renamed || len(ch.Reenabled) > 0 || len(ch.Disabled) > 0 {
+		if renamed || len(ch.Reenabled) > 0 || len(ch.Disabled) > 0 || len(ch.Excluded) > 0 {
 			return s.BumpChangeSeq(ctx, tx)
 		}
 		return nil
 	})
+	if err == nil && purged {
+		err = s.checkpointAfterPurge(ctx)
+	}
 	return ch, err
+}
+
+// PurgeExcludedCalendars deletes the events of every stored calendar of an
+// account that include rejects, clears its sync state, and disables it, in one
+// transaction. It uses only what is stored, so it can run at startup before
+// the provider is reachable; re-enabling an included calendar is left to
+// ReconcileCalendars, which sees the provider's listing. It returns the
+// calendars it changed.
+func (s *Store) PurgeExcludedCalendars(ctx context.Context, accountID int64, include func(model.Calendar) bool) ([]model.Calendar, error) {
+	var out []model.Calendar
+	purged := false
+	err := s.WithTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT id, account_id, remote_id, display_name,
+			       COALESCE(sync_token, ''), COALESCE(last_sync_at, ''),
+			       COALESCE(last_error, ''), redact, enabled
+			FROM calendars WHERE account_id = ?`, accountID)
+		if err != nil {
+			return fmt.Errorf("store: listing calendars for account %d: %w", accountID, err)
+		}
+		stored, err := scanCalendars(rows)
+		if err != nil {
+			return err
+		}
+		for _, c := range stored {
+			if include(c) {
+				continue
+			}
+			n, err := purgeCalendar(ctx, tx, c.ID)
+			if err != nil {
+				return err
+			}
+			if c.Enabled || n > 0 {
+				purged = purged || n > 0
+				c.Enabled = false
+				out = append(out, c)
+			}
+		}
+		if len(out) > 0 {
+			return s.BumpChangeSeq(ctx, tx)
+		}
+		return nil
+	})
+	if err == nil && purged {
+		err = s.checkpointAfterPurge(ctx)
+	}
+	return out, err
+}
+
+// purgeCalendar deletes every event of a calendar (its occurrences go with
+// them by cascade), clears its sync state, and disables it. It returns the
+// number of events deleted.
+func purgeCalendar(ctx context.Context, tx *sql.Tx, calID int64) (int64, error) {
+	res, err := tx.ExecContext(ctx, `DELETE FROM events WHERE calendar_id = ?`, calID)
+	if err != nil {
+		return 0, fmt.Errorf("store: deleting events of calendar %d: %w", calID, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE calendars SET enabled = 0, sync_token = NULL, last_sync_at = NULL, last_error = ''
+		WHERE id = ?`, calID); err != nil {
+		return 0, fmt.Errorf("store: clearing calendar %d: %w", calID, err)
+	}
+	return n, nil
+}
+
+// checkpointAfterPurge copies the post-delete pages into the database file and
+// empties the WAL, which still holds the deleted rows' page images that
+// secure_delete does not reach. It is best effort: with a reader active it
+// reports busy instead of failing, and the WAL is reused soon anyway.
+func (s *Store) checkpointAfterPurge(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		return fmt.Errorf("store: checkpoint after purge: %w", err)
+	}
+	return nil
 }
 
 // disableUnlisted disables every enabled stored calendar missing from seen and
@@ -298,16 +423,19 @@ func disableUnlisted(ctx context.Context, tx *sql.Tx, stored []model.Calendar, s
 }
 
 // SetAccountsEnabled enables exactly the accounts whose credential_ref is in
-// refs (the accounts in config) and disables the rest, so an account removed
-// from config stops syncing and is no longer served. It returns the refs it
-// disabled. An account not yet stored is not created here; "concordiad auth"
-// does that.
+// refs (the accounts config includes) and disables the rest, so an account
+// removed from config, or left without an email or calendars, stops syncing.
+// Every event of a disabled account is deleted and its calendars' sync state
+// cleared, so nothing from it stays on disk; the account and calendar rows,
+// and its token file, are kept. It returns the refs it disabled. An account
+// not yet stored is not created here; "concordiad auth" does that.
 func (s *Store) SetAccountsEnabled(ctx context.Context, refs []string) ([]string, error) {
 	want := make(map[string]bool, len(refs))
 	for _, r := range refs {
 		want[r] = true
 	}
 	var disabled []string
+	purged := false
 	err := s.WithTx(ctx, func(tx *sql.Tx) error {
 		changed := false
 		rows, err := tx.QueryContext(ctx, `SELECT id, credential_ref, enabled FROM accounts`)
@@ -350,11 +478,33 @@ func (s *Store) SetAccountsEnabled(ctx context.Context, refs []string) ([]string
 			}
 			changed = true
 		}
-		if changed {
+
+		// Also catches events left by an account disabled before this rule.
+		res, err := tx.ExecContext(ctx, `
+			DELETE FROM events WHERE calendar_id IN (
+				SELECT c.id FROM calendars c JOIN accounts a ON a.id = c.account_id
+				WHERE a.enabled = 0)`)
+		if err != nil {
+			return fmt.Errorf("store: deleting events of disabled accounts: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		purged = n > 0
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE calendars SET sync_token = NULL, last_sync_at = NULL, last_error = ''
+			WHERE account_id IN (SELECT id FROM accounts WHERE enabled = 0)`); err != nil {
+			return fmt.Errorf("store: clearing calendars of disabled accounts: %w", err)
+		}
+		if changed || purged {
 			return s.BumpChangeSeq(ctx, tx)
 		}
 		return nil
 	})
+	if err == nil && purged {
+		err = s.checkpointAfterPurge(ctx)
+	}
 	return disabled, err
 }
 

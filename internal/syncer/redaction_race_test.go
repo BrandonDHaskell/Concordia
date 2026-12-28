@@ -25,24 +25,6 @@ func (p redactingProvider) Sync(ctx context.Context, cal model.Calendar, _ strin
 	return provider.Delta{Changed: []provider.RawEvent{changed("d1", oneShot)}}, "SYNC1", nil
 }
 
-func storedSummaries(t *testing.T, s *store.Store, ctx context.Context, calID int64) []string {
-	t.Helper()
-	rows, err := s.DB().QueryContext(ctx, `SELECT COALESCE(summary, '') FROM events WHERE calendar_id = ?`, calID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, v)
-	}
-	return out
-}
-
 func TestCalendarAbortsWhenRedactionTurnsOnMidSync(t *testing.T) {
 	sy, ctx, cal := newSyncer(t) // cal.Redact is false
 	_, err := sy.Calendar(ctx, redactingProvider{sy.Store}, normalize.Event, cal, model.ProviderGoogle, "alex")

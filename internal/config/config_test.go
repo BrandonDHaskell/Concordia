@@ -15,14 +15,16 @@ window_back = "60d"
 window_fwd  = "400d"
 
 [[account]]
-person   = "sam"
-provider = "google"
-name     = "Sam Gmail"
+person    = "sam"
+provider  = "google"
+email     = "sam@example.com"
+calendars = ["Family"]
 
 [[account]]
-person   = "alex"
-provider = "google"
-name     = "Gmail"
+person    = "alex"
+provider  = "google"
+email     = "alex@example.com"
+calendars = ["alex@example.com", "Family"]
 
 [[rule]]
 match_calendar = "Work"
@@ -138,7 +140,7 @@ frobnicate  = true`,
 [[account]]
 person   = "a"
 provider = "yahoo"
-name     = "Yahoo"`,
+email    = "a@example.com"`,
 		},
 		{
 			name: "icloud not implemented",
@@ -146,8 +148,7 @@ name     = "Yahoo"`,
 [[account]]
 person   = "a"
 provider = "icloud"
-name     = "iCloud"
-username = "a@example.com"`,
+email    = "a@example.com"`,
 		},
 		{
 			name: "invalid match_calendar regexp",
@@ -163,12 +164,12 @@ tag            = "work"`,
 [[account]]
 person   = "Mary Ann"
 provider = "google"
-name     = "One"
+email    = "one@example.com"
 
 [[account]]
 person   = "mary-ann"
 provider = "google"
-name     = "Two"`,
+email    = "two@example.com"`,
 		},
 		{
 			name: "views sharing a feed name",
@@ -187,39 +188,81 @@ predicate = "not tag:work"`,
 [[account]]
 person   = "日本"
 provider = "google"
-name     = "Gmail"`,
+email    = "a@example.com"`,
 		},
 		{
-			name: "colliding credential refs",
+			name: "same provider and email twice",
 			body: serverOK + `
 [[account]]
-person   = "a"
-provider = "google"
-name     = "Gmail"
-credential_ref = "shared"
+person    = "a"
+provider  = "google"
+email     = "a@example.com"
+calendars = ["Family"]
 
 [[account]]
-person   = "b"
-provider = "google"
-name     = "Other"
-credential_ref = "shared"`,
+person    = "b"
+provider  = "google"
+email     = " A@Example.com "
+calendars = ["Other"]`,
 		},
 		{
-			name: "graph account without client_id",
+			name: "ms-graph account without client_id",
 			body: serverOK + `
 [[account]]
-person   = "a"
-provider = "graph"
-name     = "Work"`,
+person    = "a"
+provider  = "ms-graph"
+email     = "a@example.com"
+calendars = ["Calendar"]`,
 		},
 		{
-			name: "credential ref with path separator",
+			name: "old provider name graph",
+			body: serverOK + `
+[ms-graph]
+client_id = "app-guid"
+
+[[account]]
+person    = "a"
+provider  = "graph"
+email     = "a@example.com"
+calendars = ["Calendar"]`,
+		},
+		{
+			name: "removed name key",
 			body: serverOK + `
 [[account]]
-person   = "a"
-provider = "google"
-name     = "Gmail"
-credential_ref = "../etc/passwd"`,
+person    = "a"
+provider  = "google"
+name      = "Gmail"
+email     = "a@example.com"
+calendars = ["Family"]`,
+		},
+		{
+			name: "removed redact_calendars key",
+			body: serverOK + `
+[[account]]
+person           = "a"
+provider         = "google"
+email            = "a@example.com"
+calendars        = ["Work"]
+redact_calendars = ["Work"]`,
+		},
+		{
+			name: "email without @",
+			body: serverOK + `
+[[account]]
+person    = "a"
+provider  = "google"
+email     = "alex"
+calendars = ["Family"]`,
+		},
+		{
+			name: "duplicate calendars entry",
+			body: serverOK + `
+[[account]]
+person    = "a"
+provider  = "google"
+email     = "a@example.com"
+calendars = ["Family", "Family"]`,
 		},
 		{
 			name: "rule with no match",
@@ -281,13 +324,13 @@ name      = "bad"
 predicate = "tag:kids and"`,
 		},
 		{
-			name: "empty redact_calendars entry",
+			name: "blank calendars entry",
 			body: serverOK + `
 [[account]]
-person           = "alex"
-provider         = "google"
-name             = "Gmail"
-redact_calendars = ["Work", " "]`,
+person    = "alex"
+provider  = "google"
+email     = "alex@example.com"
+calendars = ["Work", " "]`,
 		},
 		{
 			name: "view with unknown selector",
@@ -309,14 +352,15 @@ predicate = "color:red"`,
 
 func TestLoadGraphAccount(t *testing.T) {
 	body := serverOK + `
-[graph]
+[ms-graph]
 client_id = "app-guid"
 tenant    = "organizations"
 
 [[account]]
-person   = "alex"
-provider = "graph"
-name     = "Work Outlook"`
+person    = "alex"
+provider  = "ms-graph"
+email     = "Alex@Example.com"
+calendars = ["Calendar"]`
 
 	cfg, err := Load(writeConfig(t, body))
 	if err != nil {
@@ -325,18 +369,68 @@ name     = "Work Outlook"`
 	if cfg.Graph.ClientID != "app-guid" || cfg.Graph.Tenant != "organizations" {
 		t.Errorf("graph settings = %+v", cfg.Graph)
 	}
-	if cfg.Accounts[0].Ref() != "work-outlook" {
+	if cfg.Accounts[0].Ref() != "ms-graph-alex-example-com" {
 		t.Errorf("ref = %q", cfg.Accounts[0].Ref())
 	}
 }
 
-func TestRedactCalendars(t *testing.T) {
+func TestAccountActive(t *testing.T) {
+	tests := []struct {
+		name string
+		a    Account
+		want bool
+	}{
+		{"email and calendars", Account{Email: "a@example.com", Calendars: []string{"Family"}}, true},
+		{"no email", Account{Calendars: []string{"Family"}}, false},
+		{"blank email", Account{Email: "   ", Calendars: []string{"Family"}}, false},
+		{"no calendars", Account{Email: "a@example.com"}, false},
+		{"empty calendars", Account{Email: "a@example.com", Calendars: []string{}}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.a.Active(); got != tt.want {
+				t.Errorf("Active() = %v, want %v", got, tt.want)
+			}
+			if tt.a.IncludesCalendar("id", "Family") != tt.want {
+				t.Errorf("IncludesCalendar(Family) = %v, want %v", !tt.want, tt.want)
+			}
+		})
+	}
+}
+
+func TestInactiveAccountsLoadAndPullNothing(t *testing.T) {
 	body := serverOK + `
 [[account]]
-person           = "alex"
-provider         = "google"
-name             = "Gmail"
-redact_calendars = ["Work", "abc123@group.calendar.google.com"]`
+person   = "alex"
+provider = "google"
+
+[[account]]
+person   = "sam"
+provider = "google"
+email    = ""
+
+[[account]]
+person    = "pat"
+provider  = "ms-graph"
+email     = "pat@example.com"
+calendars = []`
+
+	cfg, err := Load(writeConfig(t, body))
+	if err != nil {
+		t.Fatalf("Load: %v (an account with nothing to pull is skipped, not an error)", err)
+	}
+	if n := len(cfg.ActiveAccounts()); n != 0 {
+		t.Errorf("ActiveAccounts = %d, want 0", n)
+	}
+}
+
+func TestIncludesCalendar(t *testing.T) {
+	body := serverOK + `
+[[account]]
+person    = "alex"
+provider  = "google"
+email     = "alex@example.com"
+calendars = ["Family", "abc123@group.calendar.google.com"]`
 
 	cfg, err := Load(writeConfig(t, body))
 	if err != nil {
@@ -347,15 +441,18 @@ redact_calendars = ["Work", "abc123@group.calendar.google.com"]`
 		remoteID, name string
 		want           bool
 	}{
-		{"primary", "Work", true},                            // by display name
+		{"primary", "Family", true},                          // by display name
 		{"abc123@group.calendar.google.com", "Shared", true}, // by remote id
-		{"primary", "Family", false},
-		{"primary", "work", false}, // exact match only
+		{"primary", "Work", false},
+		{"primary", "family", false}, // exact match only
 	}
 	for _, tt := range tests {
-		if got := a.RedactsCalendar(tt.remoteID, tt.name); got != tt.want {
-			t.Errorf("RedactsCalendar(%q, %q) = %v, want %v", tt.remoteID, tt.name, got, tt.want)
+		if got := a.IncludesCalendar(tt.remoteID, tt.name); got != tt.want {
+			t.Errorf("IncludesCalendar(%q, %q) = %v, want %v", tt.remoteID, tt.name, got, tt.want)
 		}
+	}
+	if !a.MatchesEmail(" ALEX@example.com") || a.MatchesEmail("sam@example.com") {
+		t.Error("MatchesEmail should ignore case and spaces and nothing else")
 	}
 }
 
@@ -443,10 +540,9 @@ func TestAccountRef(t *testing.T) {
 		a    Account
 		want string
 	}{
-		{name: "explicit ref wins", a: Account{Name: "Work Gmail", CredentialRef: "work"}, want: "work"},
-		{name: "slug of name", a: Account{Name: "Work Gmail"}, want: "work-gmail"},
-		{name: "slug collapses punctuation", a: Account{Name: "alex@example.com"}, want: "alex-example-com"},
-		{name: "slug trims edges", a: Account{Name: "  iCloud!  "}, want: "icloud"},
+		{name: "google", a: Account{Provider: "google", Email: "alex@example.com"}, want: "google-alex-example-com"},
+		{name: "same email, other provider", a: Account{Provider: "ms-graph", Email: "alex@example.com"}, want: "ms-graph-alex-example-com"},
+		{name: "case and spaces ignored", a: Account{Provider: "google", Email: " Alex@Example.COM "}, want: "google-alex-example-com"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1,0 +1,7 @@
+{
+  "kind": "calendar#calendar",
+  "etag": "\"primary-etag\"",
+  "id": "alex@example.com",
+  "summary": "alex@example.com",
+  "timeZone": "America/Los_Angeles"
+}

@@ -118,6 +118,18 @@ func (p *Provider) Calendars(ctx context.Context) ([]model.Calendar, error) {
 	return out, nil
 }
 
+// AccountEmail returns the signed-in account's address. A Google account's
+// primary calendar id is its email address.
+func (p *Provider) AccountEmail(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, p.callTimeout)
+	defer cancel()
+	c, err := p.svc.Calendars.Get("primary").Context(ctx).Do()
+	if err != nil {
+		return "", fmt.Errorf("google: reading primary calendar: %w", provider.ClassifyAuth(err))
+	}
+	return c.Id, nil
+}
+
 // Sync returns changes to cal since token. An empty token means a full window
 // sync. On a 410 (dead token) it clears the token, does a full resync, and sets
 // Delta.FullResync.

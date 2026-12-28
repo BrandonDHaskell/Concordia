@@ -17,7 +17,8 @@ import (
 func runSyncOnce(ctx context.Context, args []string, log *slog.Logger) error {
 	fs := flag.NewFlagSet("sync-once", flag.ExitOnError)
 	configPath := fs.String("config", "config.toml", "path to the TOML config file")
-	account := fs.String("account", "", "config account name (or credential ref) to sync")
+	account := fs.String("account", "", "email of the config account to sync")
+	providerKind := fs.String("provider", "", "provider of the account, when its email has more than one")
 	calendarID := fs.String("calendar", "", "restrict to one calendar by remote id")
 	full := fs.Bool("full", false, "ignore stored sync tokens and re-fetch the whole window")
 	if err := fs.Parse(args); err != nil {
@@ -31,9 +32,12 @@ func runSyncOnce(ctx context.Context, args []string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	acct, err := findAccount(cfg, *account)
+	acct, err := findAccount(cfg, *providerKind, *account)
 	if err != nil {
 		return err
+	}
+	if !acct.Active() {
+		return fmt.Errorf("account %q lists no calendars in config, so nothing is synced for it", acct.Label())
 	}
 
 	tokStore, err := authFileTokenStore(cfg)
@@ -50,20 +54,37 @@ func runSyncOnce(ctx context.Context, args []string, log *slog.Logger) error {
 		return err
 	}
 
-	if err := applyRedaction(ctx, cfg, st, log); err != nil {
+	if err := syncAccountsWithConfig(ctx, cfg, st, log); err != nil {
 		return err
 	}
-
 	row, err := st.AccountByCredentialRef(ctx, acct.Ref())
 	if err != nil {
-		return fmt.Errorf("account not authorized yet (run: concordiad auth %s --account %q): %w", acct.Provider, acct.Name, err)
-	}
-	calendars, err := st.Calendars(ctx, row.ID)
-	if err != nil {
-		return err
+		return fmt.Errorf("account not authorized yet (run: concordiad auth %s --account %s): %w", acct.Provider, acct.Label(), err)
 	}
 
 	prov, err := buildProvider(ctx, cfg, acct, tokStore)
+	if err != nil {
+		return err
+	}
+	// Bring the stored calendars in line with config and the provider's
+	// listing first, so a newly listed calendar syncs now and an unlisted
+	// one is purged rather than synced.
+	listed, err := prov.Calendars(ctx)
+	if err != nil {
+		return fmt.Errorf("listing calendars: %w", err)
+	}
+	for i := range listed {
+		listed[i].AccountID = row.ID
+	}
+	if _, err := st.ReconcileCalendars(ctx, row.ID, listed, func(c model.Calendar) bool {
+		return acct.IncludesCalendar(c.RemoteID, c.DisplayName)
+	}); err != nil {
+		return err
+	}
+	for _, name := range unmatchedEntries(acct, listed) {
+		log.Warn("calendars entry matches no calendar of the account", "account", acct.Label(), "entry", name)
+	}
+	calendars, err := st.Calendars(ctx, row.ID)
 	if err != nil {
 		return err
 	}
@@ -105,7 +126,7 @@ func runSyncOnce(ctx context.Context, args []string, log *slog.Logger) error {
 			"occurrences", res.Occurrences, "full_resync", res.FullResync)
 	}
 
-	log.Info("sync-once complete", "account", acct.Name, "synced", synced, "failed", failed)
+	log.Info("sync-once complete", "account", acct.Label(), "synced", synced, "failed", failed)
 	if failed > 0 {
 		return fmt.Errorf("%d calendar(s) failed to sync", failed)
 	}

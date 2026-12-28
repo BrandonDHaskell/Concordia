@@ -28,13 +28,14 @@ func buildScheduler(cfg *config.Config, st *store.Store, log *slog.Logger, rec s
 	}
 
 	byRef := make(map[string]config.Account, len(cfg.Accounts))
-	for _, a := range cfg.Accounts {
+	for _, a := range cfg.ActiveAccounts() {
 		byRef[a.Ref()] = a
 	}
-	redacts := func(acct model.Account, cal model.Calendar) bool {
+	includes := func(acct model.Account, cal model.Calendar) bool {
 		a, ok := byRef[acct.CredentialRef]
-		return ok && a.RedactsCalendar(cal.RemoteID, cal.DisplayName)
+		return ok && a.IncludesCalendar(cal.RemoteID, cal.DisplayName)
 	}
+	checker := newListingChecker(cfg, log)
 
 	return &syncer.Scheduler{
 		Store:      st,
@@ -51,8 +52,9 @@ func buildScheduler(cfg *config.Config, st *store.Store, log *slog.Logger, rec s
 			Rescan:        cfg.Sync.Rescan.Duration(),
 			FullResync:    cfg.Sync.FullResync.Duration(),
 		},
-		Log:     log,
-		Metrics: rec,
-		Redacts: redacts,
+		Log:      log,
+		Metrics:  rec,
+		Includes: includes,
+		Listed:   checker.check,
 	}, nil
 }

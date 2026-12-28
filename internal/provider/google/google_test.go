@@ -230,6 +230,19 @@ func TestCalendars(t *testing.T) {
 	}
 }
 
+func TestAccountEmail(t *testing.T) {
+	p := newFakeProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/calendars/primary") {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		writeFixture(t, w, "calendar_primary.json")
+	})
+	got, err := p.AccountEmail(context.Background())
+	if err != nil || got != "alex@example.com" {
+		t.Fatalf("AccountEmail = %q, %v; want the primary calendar id", got, err)
+	}
+}
+
 func changedIDs(evs []provider.RawEvent) string {
 	parts := make([]string, len(evs))
 	for i, e := range evs {

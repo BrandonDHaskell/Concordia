@@ -187,6 +187,23 @@ func TestGoogleNoColorIdNoTag(t *testing.T) {
 	}
 }
 
+func TestGoogleNoID(t *testing.T) {
+	_, err := Google(provider.RawEvent{Body: []byte(`{"status":"confirmed","start":{"date":"2026-01-01"}}`)}, plainCal)
+	if err == nil {
+		t.Fatal("expected an error for an event with no id")
+	}
+}
+
+func TestEventDispatch(t *testing.T) {
+	_, err := Event("microsoft", raw(`{}`), plainCal)
+	if err == nil {
+		t.Fatal("expected an error for an unknown provider")
+	}
+	if _, err := Event(model.ProviderGoogle, raw(`{"id":"x","status":"confirmed","start":{"date":"2026-01-01"}}`), plainCal); err != nil {
+		t.Fatalf("google dispatch: %v", err)
+	}
+}
+
 func TestGoogleColorTagSurvivesRedaction(t *testing.T) {
 	ev, _ := Google(raw(`{
 		"id": "e", "status": "confirmed", "summary": "Therapy", "colorId": "3",
@@ -221,22 +238,5 @@ func TestGoogleRedaction(t *testing.T) {
 	// Time survives so it can still show as a busy block.
 	if ev.Start.IsZero() {
 		t.Error("redaction dropped the time")
-	}
-}
-
-func TestGoogleNoID(t *testing.T) {
-	_, err := Google(provider.RawEvent{Body: []byte(`{"status":"confirmed","start":{"date":"2026-01-01"}}`)}, plainCal)
-	if err == nil {
-		t.Fatal("expected an error for an event with no id")
-	}
-}
-
-func TestEventDispatch(t *testing.T) {
-	_, err := Event("microsoft", raw(`{}`), plainCal)
-	if err == nil {
-		t.Fatal("expected an error for an unknown provider")
-	}
-	if _, err := Event(model.ProviderGoogle, raw(`{"id":"x","status":"confirmed","start":{"date":"2026-01-01"}}`), plainCal); err != nil {
-		t.Fatalf("google dispatch: %v", err)
 	}
 }

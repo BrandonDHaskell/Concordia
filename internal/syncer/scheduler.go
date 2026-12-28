@@ -69,11 +69,21 @@ type Scheduler struct {
 	Metrics Recorder
 	// Now overrides the clock for the rolling window, for tests.
 	Now func() time.Time
-	// Redacts reports whether config redacts a calendar of acct. Discovery
-	// uses it for newly found calendars and to keep existing ones in step
-	// (a renamed calendar can start or stop matching). Nil disables that, and
-	// new calendars are stored unredacted.
+	// Includes reports whether config includes a calendar of acct. Discovery
+	// stores and syncs only included calendars, and deletes the data of one
+	// that stops being included (a renamed calendar can start or stop
+	// matching). Nil includes every calendar.
+	Includes func(acct model.Account, cal model.Calendar) bool
+	// Redacts reports whether a calendar of acct is to be redacted at
+	// normalize. Discovery uses it for newly found calendars and to keep
+	// existing ones in step through SetCalendarRedact, which scrubs on the
+	// way in. Nil redacts nothing and leaves existing flags alone; config
+	// does not set it today.
 	Redacts func(acct model.Account, cal model.Calendar) bool
+	// Listed, when set, sees each account's full calendar listing after every
+	// discovery, so the caller can warn about config entries that match
+	// nothing. Nil does nothing.
+	Listed func(acct model.Account, listed []model.Calendar)
 
 	provCache sync.Map // account id -> provider.Provider
 
@@ -188,6 +198,13 @@ func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerCon
 			if ctx.Err() != nil {
 				return
 			}
+			if errors.Is(err, ErrCalendarExcluded) {
+				// Not a failure: config stopped including the calendar during
+				// the sync. The next reconcile stops this loop; until then, no
+				// further sync is attempted.
+				log.Info("calendar no longer included, stopping")
+				return
+			}
 			if errors.Is(err, ErrRedactionChanged) {
 				// Not a failure: the calendar changed under the sync. Retry
 				// soon with the calendar reloaded.
@@ -235,10 +252,9 @@ func (sc *Scheduler) calendarLoop(ctx, provCtx context.Context, cfg SchedulerCon
 }
 
 // discover lists each enabled account's calendars from its provider and
-// reconciles the store with the result: new calendars are added (redacted from
-// the start when config says so), ones the provider stopped listing are
-// disabled, and an existing calendar whose redaction no longer matches config
-// is brought in step through SetCalendarRedact, which scrubs on the way in.
+// reconciles the store with the result: included calendars are added or kept,
+// ones config does not include are never stored (and purged if they were), and
+// ones the provider stopped listing are disabled.
 // Failures are logged per account and retried at the next rescan; a provider
 // that cannot list calendars is skipped.
 func (sc *Scheduler) discover(ctx context.Context) {
@@ -284,7 +300,14 @@ func (sc *Scheduler) discover(ctx context.Context) {
 			listed[i].AccountID = acct.ID
 			listed[i].Redact = sc.Redacts != nil && sc.Redacts(acct, listed[i])
 		}
-		ch, err := sc.Store.ReconcileCalendars(ctx, acct.ID, listed)
+		if sc.Listed != nil {
+			sc.Listed(acct, listed)
+		}
+		var include func(model.Calendar) bool
+		if sc.Includes != nil {
+			include = func(c model.Calendar) bool { return sc.Includes(acct, c) }
+		}
+		ch, err := sc.Store.ReconcileCalendars(ctx, acct.ID, listed, include)
 		if err != nil {
 			alog.Warn("discovery: storing calendars", "err", err)
 			continue
@@ -297,6 +320,10 @@ func (sc *Scheduler) discover(ctx context.Context) {
 		}
 		for _, c := range ch.Disabled {
 			alog.Warn("calendar no longer listed by provider, disabled", "calendar_id", c.RemoteID, "calendar", c.DisplayName)
+		}
+
+		for _, c := range ch.Excluded {
+			alog.Info("calendar not included in config, its stored events deleted", "calendar_id", c.RemoteID, "calendar", c.DisplayName)
 		}
 
 		if sc.Redacts == nil {

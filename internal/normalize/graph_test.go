@@ -116,24 +116,6 @@ func TestGraphCancelledEvent(t *testing.T) {
 	}
 }
 
-func TestGraphRedaction(t *testing.T) {
-	ev, err := Graph(graphRaw(`{
-		"id": "S1", "subject": "1:1 with report: comp review", "type": "singleInstance",
-		"location": {"displayName": "HR office"},
-		"start": {"dateTime": "2026-09-10T16:00:00.0000000", "timeZone": "UTC"},
-		"end":   {"dateTime": "2026-09-10T17:00:00.0000000", "timeZone": "UTC"}
-	}`), model.Calendar{ID: 9, Redact: true})
-	if err != nil {
-		t.Fatalf("Graph: %v", err)
-	}
-	if ev.Summary != RedactedSummary || ev.Location != "" || ev.Raw != nil {
-		t.Errorf("not redacted: summary=%q location=%q raw=%v", ev.Summary, ev.Location, ev.Raw != nil)
-	}
-	if ev.Start.IsZero() {
-		t.Error("redaction dropped the time")
-	}
-}
-
 func TestGraphToleratesRFC3339(t *testing.T) {
 	ev, err := Graph(graphRaw(`{
 		"id": "EV1", "subject": "x", "type": "singleInstance",
@@ -158,5 +140,23 @@ func TestEventDispatchGraph(t *testing.T) {
 	}
 	if ev.RemoteID != "EV1" {
 		t.Errorf("remote id = %q", ev.RemoteID)
+	}
+}
+
+func TestGraphRedaction(t *testing.T) {
+	ev, err := Graph(graphRaw(`{
+		"id": "S1", "subject": "1:1 with report: comp review", "type": "singleInstance",
+		"location": {"displayName": "HR office"},
+		"start": {"dateTime": "2026-09-10T16:00:00.0000000", "timeZone": "UTC"},
+		"end":   {"dateTime": "2026-09-10T17:00:00.0000000", "timeZone": "UTC"}
+	}`), model.Calendar{ID: 9, Redact: true})
+	if err != nil {
+		t.Fatalf("Graph: %v", err)
+	}
+	if ev.Summary != RedactedSummary || ev.Location != "" || ev.Raw != nil {
+		t.Errorf("not redacted: summary=%q location=%q raw=%v", ev.Summary, ev.Location, ev.Raw != nil)
+	}
+	if ev.Start.IsZero() {
+		t.Error("redaction dropped the time")
 	}
 }

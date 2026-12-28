@@ -28,50 +28,52 @@ degraded_after = 5       # consecutive failures before a calendar is logged degr
 rescan         = "5m"    # how often to re-list each account's calendars (new, removed, renamed)
 full_resync    = "24h"   # re-fetch each calendar's whole window (slides it forward)
 
-# iCloud is not implemented yet, and an icloud account fails at startup. Once
-# it is, an account will look like this:
-# [[account]]
-# person   = "alex"
-# provider = "icloud"
-# name     = "iCloud"
-# username = "alex@example.com"
+# Accounts. Each is one login, identified by its email, and lists exactly
+# the calendars to sync, by display name or calendar id. Every other calendar
+# of the account is ignored, including ones created later, and nothing from it
+# is stored. An account with no email, or with no calendars listed, syncs
+# nothing. "concordiad auth <provider> --account <email>" signs in, checks
+# that the signed-in account is this email, and prints every calendar with
+# its id and whether it is included.
+#
+# Removing a calendar from the list deletes what was stored from it at the
+# next start; adding one back syncs it in full.
+#
+# iCloud is not implemented yet, and an icloud account fails at startup.
 
 [google]
 # Dev fallback for the downloaded OAuth client secret. In production this comes
 # from the systemd credential "google_oauth" and this line is omitted.
 credential_file = "google_oauth.json"
 
-[graph]
+[ms-graph]
 # A Microsoft Entra "Mobile and desktop" app is a public client: the client id
 # and tenant are not secrets, and there is no client secret.
 client_id = "00000000-0000-0000-0000-000000000000"
 tenant    = "common"   # or "organizations", "consumers", or a tenant GUID
 
 [[account]]
-person   = "alex"
-provider = "google"
-name     = "Gmail"
-# credential_ref defaults to a slug of name ("gmail"); the OAuth token is stored
-# at <state-dir>/tokens/gmail.json. Run: concordiad auth google --account Gmail
+person    = "alex"
+provider  = "google"
+email     = "alex@example.com"
+calendars = ["alex@example.com", "Family"]
+# The OAuth token is stored at <state-dir>/tokens/google-alex-example-com.json.
+# Run: concordiad auth google --account alex@example.com
 
 [[account]]
-person   = "alex"
-provider = "graph"
-name     = "Work Outlook"
-# Run: concordiad auth graph --account "Work Outlook"
-# Calendars listed here (by display name or remote id) are reduced to busy
-# blocks at ingest: their titles, locations, descriptions and attendees are
-# never written to the database. "concordiad auth" prints each calendar's
-# remote id and name. Takes effect at the next daemon start; turning it on
-# scrubs detail already stored, turning it off restores it at the next sync.
-redact_calendars = ["Calendar"]
+person    = "sam"
+provider  = "ms-graph"
+email     = "sam@example.com"
+calendars = ["Calendar", "Holiday"]
+# Run: concordiad auth ms-graph --account sam@example.com
 
-# A rule with action = "redact" only changes what is served; the stored event
-# keeps its detail. Use redact_calendars above to keep detail off disk.
+# Rules change what is served, not what is stored. A rule with
+# action = "redact" shows "Busy" in place of the title; the stored event keeps
+# its detail. To keep a calendar off disk, leave it out of calendars.
 [[rule]]
-match_calendar = "Calendar"
+match_calendar = "Holiday"
 action         = "tag"
-tag            = "work"
+tag            = "holiday"
 
 [[rule]]
 match_title = "(?i)soccer|practice"
@@ -79,8 +81,8 @@ action      = "tag"
 tag         = "kids"
 
 [[view]]
-name      = "no-work"
-predicate = "not tag:work"
+name      = "no-holidays"
+predicate = "not tag:holiday"
 
 [[view]]
 name      = "kids"

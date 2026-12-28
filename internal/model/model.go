@@ -8,7 +8,7 @@ import "time"
 const (
 	ProviderICloud = "icloud"
 	ProviderGoogle = "google"
-	ProviderGraph  = "graph"
+	ProviderGraph  = "ms-graph"
 )
 
 // Account is one provider login belonging to one person. Credentials are never
@@ -34,6 +34,9 @@ type Calendar struct {
 	SyncToken   string
 	LastSyncAt  time.Time
 	LastError   string
-	Redact      bool
-	Enabled     bool
+	// Redact marks a calendar whose events are reduced to busy blocks at
+	// normalize (invariant 8). Nothing in config sets it today; see
+	// store.SetCalendarRedact.
+	Redact  bool
+	Enabled bool
 }

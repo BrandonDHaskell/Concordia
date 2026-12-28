@@ -1,0 +1,6 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users('me')/calendar(owner)/$entity",
+  "@odata.etag": "W/\"default\"",
+  "id": "default-calendar",
+  "owner": { "name": "Sam", "address": "sam@example.com" }
+}

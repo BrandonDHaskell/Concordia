@@ -91,7 +91,7 @@ func runDaemon(configPath string, migrateOnly bool, log *slog.Logger) error {
 	if err := syncAccountsWithConfig(ctx, cfg, st, log); err != nil {
 		return err
 	}
-	if err := applyRedaction(ctx, cfg, st, log); err != nil {
+	if err := applyIncludes(ctx, cfg, st, log); err != nil {
 		return err
 	}
 

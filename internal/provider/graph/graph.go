@@ -334,6 +334,27 @@ func (p *Provider) Calendars(ctx context.Context) ([]model.Calendar, error) {
 	return out, nil
 }
 
+// AccountEmail returns the signed-in account's address: the owner of its
+// default calendar. Calendars.Read covers it, so no profile scope is needed.
+func (p *Provider) AccountEmail(ctx context.Context) (string, error) {
+	body, err := p.getRaw(ctx, p.baseURL+"/me/calendar?$select=owner")
+	if err != nil {
+		return "", err
+	}
+	var cal struct {
+		Owner struct {
+			Address string `json:"address"`
+		} `json:"owner"`
+	}
+	if err := json.Unmarshal(body, &cal); err != nil {
+		return "", fmt.Errorf("graph: decoding default calendar: %w", err)
+	}
+	if cal.Owner.Address == "" {
+		return "", fmt.Errorf("graph: default calendar has no owner address")
+	}
+	return cal.Owner.Address, nil
+}
+
 type deltaResponse struct {
 	Value     []json.RawMessage `json:"value"`
 	NextLink  string            `json:"@odata.nextLink"`

@@ -96,7 +96,7 @@ func TestUpsertCalendarPreservesSyncState(t *testing.T) {
 	// A later discovery pass re-upserts the calendar with a new name.
 	if _, err := s.UpsertCalendar(ctx, model.Calendar{
 		AccountID: acct.ID, RemoteID: "primary",
-		DisplayName: "Primary (renamed)", Redact: true, Enabled: true,
+		DisplayName: "Primary (renamed)", Enabled: true,
 	}); err != nil {
 		t.Fatalf("re-upsert calendar: %v", err)
 	}
@@ -111,9 +111,6 @@ func TestUpsertCalendarPreservesSyncState(t *testing.T) {
 	got := cals[0]
 	if got.DisplayName != "Primary (renamed)" {
 		t.Errorf("discovery fields not updated: %+v", got)
-	}
-	if got.Redact {
-		t.Error("re-upsert changed redact; only SetCalendarRedact may, since it must also scrub")
 	}
 	if got.SyncToken != "tok-123" {
 		t.Errorf("sync_token clobbered by upsert: %q", got.SyncToken)
