@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<multistatus xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+<multistatus xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:CS="http://calendarserver.org/ns/">
   <response>
     <href>/1234567890/calendars/</href>
     <propstat>
@@ -17,7 +17,7 @@
     <href>/1234567890/calendars/home/</href>
     <propstat>
       <prop>
-        <resourcetype><collection/><C:calendar/></resourcetype>
+        <resourcetype><collection/><C:calendar/><CS:shared-owner/></resourcetype>
         <displayname>Family</displayname>
         <C:supported-calendar-component-set><C:comp name="VEVENT"/></C:supported-calendar-component-set>
       </prop>
@@ -41,6 +41,17 @@
       <prop>
         <resourcetype><collection/><C:calendar/></resourcetype>
         <displayname>Concordia Test</displayname>
+      </prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/1234567890/calendars/holidays/</href>
+    <propstat>
+      <prop>
+        <resourcetype><collection/><CS:subscribed/></resourcetype>
+        <displayname>Holidays</displayname>
+        <C:supported-calendar-component-set><C:comp name="VEVENT"/></C:supported-calendar-component-set>
       </prop>
       <status>HTTP/1.1 200 OK</status>
     </propstat>
