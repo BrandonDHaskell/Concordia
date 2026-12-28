@@ -6,6 +6,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -25,6 +26,7 @@ type Config struct {
 	Sync     Sync      `toml:"sync"`
 	Google   Google    `toml:"google"`
 	Graph    Graph     `toml:"ms-graph"`
+	ICloud   ICloud    `toml:"icloud"`
 	Accounts []Account `toml:"account"`
 	Rules    []Rule    `toml:"rule"`
 	Views    []View    `toml:"view"`
@@ -102,6 +104,48 @@ type Graph struct {
 	// Tenant is "common", "organizations", "consumers", or a directory
 	// (tenant) ID. Empty is treated as "common".
 	Tenant string `toml:"tenant"`
+}
+
+// ICloud holds settings shared by all iCloud accounts. Each account's
+// app-specific password is stored by "concordiad auth icloud", never here.
+type ICloud struct {
+	// Endpoint is the CalDAV service discovery starts from. Empty means
+	// https://caldav.icloud.com; another value is for testing against a
+	// local server.
+	Endpoint string `toml:"endpoint"`
+}
+
+// DefaultICloudEndpoint is where discovery starts when [icloud] endpoint is
+// not set.
+const DefaultICloudEndpoint = "https://caldav.icloud.com"
+
+// EndpointOrDefault returns the configured endpoint, or the iCloud default.
+func (i ICloud) EndpointOrDefault() string {
+	if i.Endpoint == "" {
+		return DefaultICloudEndpoint
+	}
+	return i.Endpoint
+}
+
+// validate requires https, except to a loopback host: the account's password
+// goes to this endpoint with every request.
+func (i ICloud) validate() error {
+	if i.Endpoint == "" {
+		return nil
+	}
+	u, err := url.Parse(i.Endpoint)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("endpoint %q is not a URL", i.Endpoint)
+	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		if ip := net.ParseIP(u.Hostname()); (ip != nil && ip.IsLoopback()) || u.Hostname() == "localhost" {
+			return nil
+		}
+	}
+	return fmt.Errorf("endpoint %q must use https", i.Endpoint)
 }
 
 // Server holds process-wide settings.
@@ -222,6 +266,9 @@ func (c *Config) validate() error {
 			return fmt.Errorf("[serve]: timezone %q: %w", tz, err)
 		}
 	}
+	if err := c.ICloud.validate(); err != nil {
+		return fmt.Errorf("[icloud]: %w", err)
+	}
 	if c.Sync.DegradedAfter < 0 {
 		return fmt.Errorf("[sync]: degraded_after must not be negative")
 	}
@@ -337,9 +384,7 @@ func (a *Account) validate() error {
 		seen[name] = true
 	}
 	switch a.Provider {
-	case model.ProviderICloud:
-		return fmt.Errorf("provider %q is not implemented yet; remove this account", a.Provider)
-	case model.ProviderGoogle, model.ProviderGraph:
+	case model.ProviderGoogle, model.ProviderGraph, model.ProviderICloud:
 	case "":
 		return fmt.Errorf("provider is required")
 	default:

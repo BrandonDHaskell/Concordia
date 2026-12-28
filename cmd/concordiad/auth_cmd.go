@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"time"
@@ -18,21 +19,24 @@ import (
 // authorization.
 const authFlowTimeout = 5 * time.Minute
 
+// authOut is where the auth commands talk to the person running them.
+var authOut io.Writer = os.Stderr
+
 func runAuth(ctx context.Context, args []string, log *slog.Logger) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: concordiad auth <%s|%s> --account <email> [--open]", model.ProviderGoogle, model.ProviderGraph)
+		return fmt.Errorf("usage: concordiad auth <%s|%s|%s> --account <email> [--open]", model.ProviderGoogle, model.ProviderGraph, model.ProviderICloud)
 	}
 	providerKind := args[0]
 	switch providerKind {
-	case model.ProviderGoogle, model.ProviderGraph:
+	case model.ProviderGoogle, model.ProviderGraph, model.ProviderICloud:
 	default:
-		return fmt.Errorf("unknown auth provider %q (want %s or %s)", providerKind, model.ProviderGoogle, model.ProviderGraph)
+		return fmt.Errorf("unknown auth provider %q (want %s, %s, or %s)", providerKind, model.ProviderGoogle, model.ProviderGraph, model.ProviderICloud)
 	}
 
 	fs := flag.NewFlagSet("auth "+providerKind, flag.ExitOnError)
 	configPath := fs.String("config", "config.toml", "path to the TOML config file")
 	account := fs.String("account", "", "email of the config account to authorize")
-	open := fs.Bool("open", false, "open the authorization URL in a browser")
+	open := fs.Bool("open", false, "open the authorization URL in a browser (google and ms-graph)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -47,6 +51,9 @@ func runAuth(ctx context.Context, args []string, log *slog.Logger) error {
 	acct, err := findAccount(cfg, providerKind, *account)
 	if err != nil {
 		return err
+	}
+	if providerKind == model.ProviderICloud {
+		return authICloud(ctx, cfg, acct, readPasswordFromTerminal, log)
 	}
 
 	oauthCfg, err := oauthConfigFor(cfg, acct)
@@ -90,6 +97,12 @@ func runAuth(ctx context.Context, args []string, log *slog.Logger) error {
 	if err := tokStore.Save(acct.Ref(), tok); err != nil {
 		return err
 	}
+	return recordAuthorized(ctx, cfg, acct, cals, log)
+}
+
+// recordAuthorized registers a newly authorized account and its included
+// calendars in the store, then prints which calendars config includes.
+func recordAuthorized(ctx context.Context, cfg *config.Config, acct config.Account, cals []model.Calendar, log *slog.Logger) error {
 
 	included := 0
 	if acct.Active() {
@@ -121,20 +134,20 @@ func runAuth(ctx context.Context, args []string, log *slog.Logger) error {
 		}
 	}
 
-	fmt.Fprintf(os.Stderr, "\nAuthorized %s (%s). %d calendars:\n", acct.Label(), acct.Provider, len(cals))
+	fmt.Fprintf(authOut, "\nAuthorized %s (%s). %d calendars:\n", acct.Label(), acct.Provider, len(cals))
 	for _, c := range cals {
 		mark := "not included"
 		if acct.IncludesCalendar(c.RemoteID, c.DisplayName) {
 			mark = "included"
 			included++
 		}
-		fmt.Fprintf(os.Stderr, "  %-12s %-30s %s\n", mark, c.DisplayName, c.RemoteID)
+		fmt.Fprintf(authOut, "  %-12s %-30s %s\n", mark, c.DisplayName, c.RemoteID)
 	}
 	for _, name := range unmatchedEntries(acct, cals) {
-		fmt.Fprintf(os.Stderr, "  warning: calendars entry %q matches none of these\n", name)
+		fmt.Fprintf(authOut, "  warning: calendars entry %q matches none of these\n", name)
 	}
 	if !acct.Active() {
-		fmt.Fprintf(os.Stderr, "\nNothing is synced until this account lists calendars in config, by name or id.\n")
+		fmt.Fprintf(authOut, "\nNothing is synced until this account lists calendars in config, by name or id.\n")
 	}
 	log.Info("account authorized",
 		"account", acct.Label(), "provider", acct.Provider,
