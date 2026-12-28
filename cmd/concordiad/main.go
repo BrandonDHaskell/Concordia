@@ -3,7 +3,7 @@
 // Usage:
 //
 //	concordiad [-config path] [-migrate]        run the daemon (or migrate and exit)
-//	concordiad auth <google|graph> --account …  authorize an account
+//	concordiad auth <google|ms-graph|icloud> --account …  authorize an account
 //	concordiad sync-once --account <name>       run one sync pass for an account (--full: whole window)
 //	concordiad occurrences [--view …] […]       list materialized occurrences
 //	concordiad backup [--out dir] [--keep 7]     snapshot the database and prune old copies

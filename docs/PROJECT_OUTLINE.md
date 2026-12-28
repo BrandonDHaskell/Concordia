@@ -206,7 +206,7 @@ concordia/
 │   │   ├── provider.go           Provider interface, Delta type
 │   │   ├── google/
 │   │   ├── graph/
-│   │   └── caldav/               iCloud and generic CalDAV (planned)
+│   │   └── caldav/               iCloud CalDAV, read-only
 │   ├── auth/                     OAuth flows, token storage and refresh
 │   ├── normalize/                provider payload to model.Event
 │   ├── expand/                   RRULE expansion to occurrences

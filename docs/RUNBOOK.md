@@ -135,8 +135,20 @@ copied to.
    remotely). The callback code is single-use and expires within minutes; do
    not paste it anywhere else.
 
-   The flow times out after five minutes. On success it lists the account's
-   calendars. The running daemon picks the account up within `rescan`
+   An iCloud account has no browser step: drop the `LoadCredentialEncrypted`
+   property, run `auth icloud`, and type the app-specific password at the
+   prompt (`--pty` gives it the terminal it needs to hide the password):
+
+   ```
+   ssh -t <server> 'sudo systemd-run --pty --wait --collect \
+       -p User=concordia -p Group=concordia -p StateDirectory=concordia \
+       /usr/local/bin/concordiad auth icloud --account sam@example.com -config /etc/concordia/config.toml'
+   ```
+
+   See [docs/PROVIDERS.md](PROVIDERS.md#icloud) for creating the password.
+
+   The OAuth flow times out after five minutes. On success, either command
+   lists the account's calendars. The running daemon picks the account up within `rescan`
    (default 5 minutes), or at once after `sudo systemctl restart concordiad`.
 
    You do not need to re-run `auth` when calendars change later. Every

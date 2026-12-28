@@ -147,7 +147,7 @@ func TestCalendarsDiscoversThroughPartitionHost(t *testing.T) {
 		{RemoteID: "/1234567890/calendars/A1B2C3D4-test/", DisplayName: "Concordia Test", Enabled: true},
 	}
 	if !slices.Equal(cals, want) {
-		t.Errorf("calendars = %+v\nwant %+v (no Reminders list, no inbox, no home itself)", cals, want)
+		t.Errorf("calendars = %+v\nwant %+v (shared kept; no Reminders list, subscription, inbox, or home itself)", cals, want)
 	}
 
 	calls := f.seen()

@@ -1,7 +1,7 @@
 # Concordia
 
-Read-only household calendar aggregator. Pulls from Google and Microsoft Graph
-(iCloud CalDAV is planned) into one local store; serves filterable CalDAV
+Read-only household calendar aggregator. Pulls from Google, Microsoft Graph,
+and iCloud (CalDAV) into one local store; serves filterable CalDAV
 collections, ICS feeds, and a live web view. LAN only.
 
 See `docs/PROJECT_OUTLINE.md` for the design and `CLAUDE.md` for
@@ -14,7 +14,7 @@ make build
 cp deploy/config.example.toml config.toml
 $EDITOR config.toml
 make migrate
-bin/concordiad auth google --account alex@example.com   # or: auth ms-graph --account ...
+bin/concordiad auth google --account alex@example.com   # or: auth ms-graph / auth icloud --account ...
 bin/concordiad                                    # the daemon: serves + syncs on a timer
 ```
 

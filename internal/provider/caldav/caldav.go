@@ -60,6 +60,7 @@ type Provider struct {
 	maxBody     int64
 	now         func() time.Time
 	log         *slog.Logger
+	username    string
 
 	mu   sync.Mutex
 	home *url.URL // calendar home, found on first use
@@ -110,11 +111,23 @@ func New(endpoint, username, password string, windowBack, windowFwd time.Duratio
 		maxBody:     defaultMaxBody,
 		now:         time.Now,
 		log:         slog.Default(),
+		username:    username,
 	}
 	for _, o := range opts {
 		o(p)
 	}
 	return p, nil
+}
+
+// AccountEmail returns the username the server accepted. CalDAV has no
+// reliable "who am I" email, and for iCloud the username is the Apple
+// Account's email, so a completed discovery is the proof: it fails with
+// provider.ErrUnauthorized on a wrong password.
+func (p *Provider) AccountEmail(ctx context.Context) (string, error) {
+	if _, err := p.calendarHome(ctx); err != nil {
+		return "", err
+	}
+	return p.username, nil
 }
 
 // Calendars lists the account's event calendars. A collection that declares

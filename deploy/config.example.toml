@@ -39,7 +39,6 @@ full_resync    = "24h"   # re-fetch each calendar's whole window (slides it forw
 # Removing a calendar from the list deletes what was stored from it at the
 # next start; adding one back syncs it in full.
 #
-# iCloud is not implemented yet, and an icloud account fails at startup.
 
 [google]
 # Dev fallback for the downloaded OAuth client secret. In production this comes
@@ -58,6 +57,14 @@ provider  = "google"
 email     = "alex@example.com"
 calendars = ["alex@example.com", "Family"]
 # The OAuth token is stored at <state-dir>/tokens/google-alex-example-com.json.
+
+[[account]]
+person    = "sam"
+provider  = "icloud"
+email     = "sam@example.com"   # the Apple Account email
+calendars = ["Home"]
+# "concordiad auth icloud" asks for an app-specific password (never the Apple
+# Account password) and stores it at <state-dir>/tokens/icloud-sam-example-com.json.
 # Run: concordiad auth google --account alex@example.com
 
 [[account]]

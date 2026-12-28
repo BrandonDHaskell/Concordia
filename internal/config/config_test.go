@@ -143,12 +143,16 @@ provider = "yahoo"
 email    = "a@example.com"`,
 		},
 		{
-			name: "icloud not implemented",
+			name: "icloud endpoint over plain http",
 			body: serverOK + `
-[[account]]
-person   = "a"
-provider = "icloud"
-email    = "a@example.com"`,
+[icloud]
+endpoint = "http://caldav.example.com"`,
+		},
+		{
+			name: "icloud endpoint not a url",
+			body: serverOK + `
+[icloud]
+endpoint = "caldav.example.com"`,
 		},
 		{
 			name: "invalid match_calendar regexp",
@@ -592,4 +596,34 @@ func TestParseDuration(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestICloudAccount(t *testing.T) {
+	cfg := mustLoad(t, serverOK+`
+[[account]]
+person    = "alex"
+provider  = "icloud"
+email     = "alex@example.com"
+calendars = ["Family"]`)
+	if len(cfg.Accounts) != 1 || !cfg.Accounts[0].Active() {
+		t.Fatalf("accounts = %+v", cfg.Accounts)
+	}
+	if got := cfg.ICloud.EndpointOrDefault(); got != DefaultICloudEndpoint {
+		t.Errorf("endpoint = %q, want the iCloud default", got)
+	}
+	for _, ep := range []string{"http://127.0.0.1:8443", "http://localhost:8443", "https://caldav.example.com"} {
+		cfg := mustLoad(t, serverOK+"[icloud]\nendpoint = \""+ep+"\"\n")
+		if cfg.ICloud.EndpointOrDefault() != ep {
+			t.Errorf("endpoint %q not kept", ep)
+		}
+	}
+}
+
+func mustLoad(t *testing.T, body string) *Config {
+	t.Helper()
+	cfg, err := Load(writeConfig(t, body))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	return cfg
 }

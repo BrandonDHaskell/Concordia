@@ -13,6 +13,7 @@ import (
 	"github.com/bhaskell/Concordia/internal/config"
 	"github.com/bhaskell/Concordia/internal/model"
 	"github.com/bhaskell/Concordia/internal/provider"
+	caldavprov "github.com/bhaskell/Concordia/internal/provider/caldav"
 	googleprov "github.com/bhaskell/Concordia/internal/provider/google"
 	graphprov "github.com/bhaskell/Concordia/internal/provider/graph"
 )
@@ -64,6 +65,13 @@ func buildProvider(ctx context.Context, cfg *config.Config, acct config.Account,
 // buildProviderFor constructs a provider from a provider kind and credential
 // ref, so the scheduler can build one from a stored model.Account.
 func buildProviderFor(ctx context.Context, cfg *config.Config, tokStore *auth.FileTokenStore, providerKind, credRef string) (calendarProvider, error) {
+	if providerKind == model.ProviderICloud {
+		pw, err := tokStore.LoadPassword(credRef)
+		if err != nil {
+			return nil, err
+		}
+		return icloudProvider(cfg, pw)
+	}
 	oauthCfg, err := oauthConfigForKind(cfg, providerKind)
 	if err != nil {
 		return nil, err
@@ -73,6 +81,13 @@ func buildProviderFor(ctx context.Context, cfg *config.Config, tokStore *auth.Fi
 		return nil, err
 	}
 	return providerFromClient(ctx, cfg, providerKind, oauth2.NewClient(ctx, ts))
+}
+
+// icloudProvider builds the CalDAV provider for an iCloud account. The
+// password lives only in the provider's transport from here on.
+func icloudProvider(cfg *config.Config, pw auth.AppPassword) (identifiedProvider, error) {
+	return caldavprov.New(cfg.ICloud.EndpointOrDefault(), pw.Username, pw.Password,
+		cfg.Server.WindowBack.Duration(), cfg.Server.WindowFwd.Duration())
 }
 
 // identifiedProvider is a provider that can list its calendars and report the
