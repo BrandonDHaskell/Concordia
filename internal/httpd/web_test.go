@@ -158,6 +158,15 @@ func TestStaticAssets(t *testing.T) {
 	if !strings.Contains(page, want) || len(staticVersion()) != 12 {
 		t.Errorf("page does not link %s", want)
 	}
+	// The theme script runs before the stylesheet, so the saved theme applies
+	// before the first paint, and the header has the button it drives.
+	js := strings.Index(page, `<script src="/static/theme.js?v=`)
+	if css := strings.Index(page, `href="/static/app.css?v=`); js < 0 || js > css || js > strings.Index(page, "</head>") {
+		t.Error("theme.js must load in <head>, before app.css")
+	}
+	if !strings.Contains(page, `<button type="button" id="theme-toggle"`) {
+		t.Error("no theme button")
+	}
 	if rec := do(t, s, http.MethodGet, "/static/app.css?v="+staticVersion(), nil); rec.Code != http.StatusOK {
 		t.Errorf("versioned asset status = %d", rec.Code)
 	}
