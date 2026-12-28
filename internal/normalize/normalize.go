@@ -20,7 +20,8 @@ import (
 const RedactedSummary = model.RedactedSummary
 
 // Event normalizes one raw event from the named provider. Google and Graph
-// payloads are one event each.
+// payloads are one event each; an iCalendar resource from a CalDAV provider is
+// a recurring master plus its overrides, all sharing raw.RemoteID.
 func Event(providerKind string, raw provider.RawEvent, cal model.Calendar) ([]model.Event, error) {
 	var ev model.Event
 	var err error
@@ -29,6 +30,8 @@ func Event(providerKind string, raw provider.RawEvent, cal model.Calendar) ([]mo
 		ev, err = Google(raw, cal)
 	case model.ProviderGraph:
 		ev, err = Graph(raw, cal)
+	case model.ProviderICloud:
+		return ICal(raw, cal)
 	default:
 		return nil, fmt.Errorf("normalize: no normalizer for provider %q", providerKind)
 	}
