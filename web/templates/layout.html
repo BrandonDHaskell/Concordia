@@ -5,14 +5,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}}</title>
-<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="{{asset "app.css"}}">
 </head>
 <body>
 <div id="view" hx-target="#view" hx-swap="innerHTML">
 {{- template "view" . -}}
 </div>
-<script src="/static/htmx.min.js"></script>
-<script src="/static/app.js" defer></script>
+<script src="{{asset "htmx.min.js"}}"></script>
+<script src="{{asset "app.js"}}" defer></script>
 </body>
 </html>
 {{- end}}
@@ -21,14 +21,21 @@
 <header>
   <h1>
     <a href="/" hx-get="/view" hx-push-url="/">Concordia</a>
-    <a class="layout-toggle" href="/{{.LayoutQuery}}" hx-get="/view{{.LayoutQuery}}" hx-push-url="/{{.LayoutQuery}}">
-      {{- if .Columns}}list{{else}}columns{{end -}}
-    </a>
+    <span class="layouts">
+      {{- range .Layouts}}
+      <a class="layout-toggle{{if .Active}} active{{end}}" href="/{{.Query}}" hx-get="/view{{.Query}}" hx-push-url="/{{.Query}}">{{.Label}}</a>
+      {{- end}}
+    </span>
   </h1>
   <div class="chips">
     <div class="chip-group"><span class="chip-label">Who</span>
       {{- range .Chips.Owners}}{{template "chip" .}}{{end -}}
     </div>
+    {{- if .Chips.Calendars}}
+    <div class="chip-group"><span class="chip-label">Calendar</span>
+      {{- range .Chips.Calendars}}{{template "chip" .}}{{end -}}
+    </div>
+    {{- end}}
     {{- if .Chips.Views}}
     <div class="chip-group"><span class="chip-label">View</span>
       {{- range .Chips.Views}}{{template "chip" .}}{{end -}}
@@ -47,13 +54,15 @@
   {{range .Degraded}}<span class="degraded-cal" title="{{.LastError}}">{{.Name}}</span>{{end}}
 </div>
 {{- end}}
-<main>{{if .Columns}}{{template "columns" .Days}}{{else}}{{template "agenda" .Agenda}}{{end}}</main>
+<main{{if .Week}} class="wide"{{end}}>
+{{- if .Week}}{{template "week" .Week}}{{else if .Columns}}{{template "columns" .Days}}{{else}}{{template "agenda" .Agenda}}{{end -}}
+</main>
 {{- end}}
 
 {{define "chip" -}}
 <a class="chip{{if .Active}} active{{end}}{{with .Class}} {{.}}{{end}}"
    href="/{{.Query}}" hx-get="/view{{.Query}}" hx-push-url="/{{.Query}}">
-{{- if .Class}}<span class="dot"></span>{{end}}{{.Label -}}
+{{- if .Class}}<span class="dot"></span>{{end}}{{.Label}}{{with .Detail}}<span class="chip-detail">{{.}}</span>{{end -}}
 </a>
 {{- end}}
 
@@ -69,8 +78,7 @@
     <div class="body">
       <div class="summary">{{.Summary}}</div>
       <div class="meta">
-        {{- with .Calendar}}<span class="cal">{{.}}</span>{{end -}}
-        <span>{{.Owner}}</span>
+        {{- template "who" .}}
         {{- if .Conflict}}<span class="warn">overlaps</span>{{end -}}
         {{- range .Tags}}<span class="tag">{{.}}</span>{{end -}}
       </div>
@@ -97,7 +105,7 @@
       {{- range .Events}}
       <div class="col-event{{if .Tentative}} tentative{{end}}{{if .Conflict}} conflict{{end}}">
         <span class="time">{{.Time}}</span>
-        <span class="summary">{{.Summary}}</span>
+        <span class="summary">{{.Summary}}{{with .Calendar}}<span class="col-cal">{{.}}</span>{{end}}</span>
         {{- if .Conflict}}<span class="warn"></span>{{end -}}
       </div>
       {{- end}}
@@ -112,4 +120,65 @@
 {{- else -}}
 <p class="empty">Nothing scheduled in this window.</p>
 {{- end -}}
+{{- end}}
+
+
+{{/* who: the person, then the calendar, for an event's details */}}
+{{define "who" -}}
+{{- with .Owner}}<span class="who">{{.}}</span>{{end -}}
+{{- with .Calendar}}<span class="cal">{{.}}</span>{{end -}}
+{{- end}}
+
+{{define "week" -}}
+<nav class="week-nav">
+  {{- with .PrevQuery}}
+  <a class="layout-toggle" href="/{{.}}" hx-get="/view{{.}}" hx-push-url="/{{.}}" aria-label="previous week">&larr; prev</a>
+  {{- else}}
+  <span class="layout-toggle disabled" title="outside the sync window">&larr; prev</span>
+  {{- end}}
+  {{- if not .ThisWeek}}
+  <a class="layout-toggle" href="/{{.ThisQuery}}" hx-get="/view{{.ThisQuery}}" hx-push-url="/{{.ThisQuery}}">this week</a>
+  {{- end}}
+  {{- with .NextQuery}}
+  <a class="layout-toggle" href="/{{.}}" hx-get="/view{{.}}" hx-push-url="/{{.}}" aria-label="next week">next &rarr;</a>
+  {{- else}}
+  <span class="layout-toggle disabled" title="outside the sync window">next &rarr;</span>
+  {{- end}}
+  <h2 class="week-label">{{.Label}}</h2>
+</nav>
+<div class="week-grid week-heads">
+  {{- range .Days}}
+  <div class="week-head s{{.Col}}{{if .Today}} today{{end}}">
+    <span class="wd">{{.Name}}</span> {{.Date}}
+    {{- if .Conflicts}} <span class="day-warn">{{.Conflicts}} overlapping</span>{{end}}
+  </div>
+  {{- end}}
+</div>
+{{- if .Spans}}
+<div class="week-grid week-spans">
+  {{- range .Spans}}
+  <div class="span {{.OwnerClass}} s{{.Col}} w{{.Width}}{{if .Before}} before{{end}}{{if .After}} after{{end}}{{if .Tentative}} tentative{{end}}">
+    <span class="summary">{{.Summary}}</span>
+    <span class="meta"><span class="span-days">{{.Days}} &middot; </span>{{.Time}} &middot; {{template "who" .}}</span>
+  </div>
+  {{- end}}
+</div>
+{{- end}}
+<div class="week-grid week-cols">
+  {{- range .Days}}
+  <div class="week-col s{{.Col}}{{if .Today}} today{{end}}">
+    <div class="week-col-head"><span class="wd">{{.Name}}</span> {{.Date}}</div>
+    {{- range .Events}}
+    <div class="week-event {{.OwnerClass}}{{if .Tentative}} tentative{{end}}{{if .Conflict}} conflict{{end}}">
+      <span class="time">{{.Time}}</span>
+      <span class="summary">{{.Summary}}</span>
+      <span class="meta">{{template "who" .}}{{if .Conflict}}<span class="warn">overlaps</span>{{end}}</span>
+    </div>
+    {{- end}}
+  </div>
+  {{- end}}
+</div>
+{{- if not .EventCount}}
+<p class="empty">Nothing scheduled this week.</p>
+{{- end}}
 {{- end}}

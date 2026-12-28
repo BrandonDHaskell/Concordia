@@ -5,33 +5,42 @@ import (
 	"hash/fnv"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"time"
 
+	"github.com/bhaskell/Concordia/internal/slug"
 	"github.com/bhaskell/Concordia/internal/store"
 	"github.com/bhaskell/Concordia/internal/views"
 )
 
-// filter is the web view's query state.
+// filter is the web view's query state. Owners and Calendars hold any number
+// of values: an occurrence matches when its owner is one of Owners and its
+// calendar one of Calendars, and an empty list does not filter.
 type filter struct {
-	Owner  string
-	Tag    string
-	View   string
-	Layout string // "" (agenda list) or "columns"
-	Days   int
+	Owners    []string // sorted, no duplicates
+	Calendars []string // slug.Calendar keys, sorted, no duplicates
+	Tag       string
+	View      string
+	Layout    string // "" (week), "list", or "columns"
+	Days      int    // length of the list and columns layouts
+	Week      string // the week layout's Sunday as YYYY-MM-DD; "" is this week
 }
 
 const defaultDays = 14
 
 func parseFilter(q url.Values) filter {
 	f := filter{
-		Owner: q.Get("owner"),
-		Tag:   q.Get("tag"),
-		View:  q.Get("view"),
-		Days:  defaultDays,
+		Owners:    setOf(q["owner"]),
+		Calendars: setOf(q["calendar"]),
+		Tag:       q.Get("tag"),
+		View:      q.Get("view"),
+		Days:      defaultDays,
+		Week:      q.Get("week"),
 	}
-	if q.Get("layout") == "columns" {
-		f.Layout = "columns"
+	switch q.Get("layout") {
+	case "list", "columns":
+		f.Layout = q.Get("layout")
 	}
 	if d := q.Get("days"); d != "" {
 		if n, err := parsePositiveInt(d); err == nil && n <= 400 {
@@ -41,11 +50,26 @@ func parseFilter(q url.Values) filter {
 	return f
 }
 
+// setOf returns the non-empty values of vs, sorted and without duplicates.
+func setOf(vs []string) []string {
+	var out []string
+	for _, v := range vs {
+		if v != "" && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // query renders f as a "?..." string, or "" when it is all defaults.
 func (f filter) query() string {
 	v := url.Values{}
-	if f.Owner != "" {
-		v.Set("owner", f.Owner)
+	for _, o := range f.Owners {
+		v.Add("owner", o)
+	}
+	for _, c := range f.Calendars {
+		v.Add("calendar", c)
 	}
 	if f.Tag != "" {
 		v.Set("tag", f.Tag)
@@ -56,8 +80,11 @@ func (f filter) query() string {
 	if f.Layout != "" {
 		v.Set("layout", f.Layout)
 	}
-	if f.Days != defaultDays {
+	if f.Layout != "" && f.Days != defaultDays {
 		v.Set("days", fmt.Sprint(f.Days))
+	}
+	if f.Layout == "" && f.Week != "" {
+		v.Set("week", f.Week)
 	}
 	if len(v) == 0 {
 		return ""
@@ -65,8 +92,9 @@ func (f filter) query() string {
 	return "?" + v.Encode()
 }
 
-// toggled returns f with param set to value, or param cleared if it already
-// holds value.
+// toggled returns f with value switched on or off for param. For owner and
+// calendar it adds or removes value and keeps the others; for tag and view it
+// sets value, or clears it if it is already set.
 func (f filter) toggled(param, value string) filter {
 	set := func(cur *string) {
 		if *cur == value {
@@ -75,29 +103,49 @@ func (f filter) toggled(param, value string) filter {
 			*cur = value
 		}
 	}
+	flip := func(cur []string) []string {
+		if i := slices.Index(cur, value); i >= 0 {
+			return slices.Delete(slices.Clone(cur), i, i+1)
+		}
+		return setOf(append(slices.Clone(cur), value))
+	}
 	switch param {
 	case "owner":
-		set(&f.Owner)
+		f.Owners = flip(f.Owners)
+	case "calendar":
+		f.Calendars = flip(f.Calendars)
 	case "tag":
 		set(&f.Tag)
 	case "view":
 		set(&f.View)
-	case "layout":
-		set(&f.Layout)
 	}
+	return f
+}
+
+// withLayout returns f showing layout.
+func (f filter) withLayout(layout string) filter {
+	f.Layout = layout
+	return f
+}
+
+// withWeek returns f showing the week starting on the Sunday key ("" for this
+// week).
+func (f filter) withWeek(key string) filter {
+	f.Week = key
 	return f
 }
 
 // --- template data ---
 
 type pageData struct {
-	Title       string
-	Columns     bool
-	LayoutQuery string // query string for the layout toggle
-	Degraded    []store.CalendarStatus
-	Chips       chipSet
-	Agenda      agendaData
-	Days        []dayColumns
+	Title    string
+	Layouts  []chip // week, list, columns
+	Columns  bool
+	Week     *weekData // set for the week layout
+	Degraded []store.CalendarStatus
+	Chips    chipSet
+	Agenda   agendaData
+	Days     []dayColumns
 }
 
 type dayColumns struct {
@@ -114,13 +162,15 @@ type personColumn struct {
 }
 
 type chipSet struct {
-	Owners []chip
-	Views  []chip
-	Tags   []chip
+	Owners    []chip
+	Calendars []chip
+	Views     []chip
+	Tags      []chip
 }
 
 type chip struct {
 	Label  string
+	Detail string // shown after the label, for a calendar its account
 	Query  string
 	Active bool
 	Class  string
@@ -155,20 +205,39 @@ func (s *Server) renderWeb(w http.ResponseWriter, r *http.Request, tmpl string) 
 	f := parseFilter(r.URL.Query())
 	loc := s.displayLoc()
 	now := s.now().In(loc)
-	from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-	to := from.AddDate(0, 0, f.Days)
 
-	rows, err := s.cfg.Store.Occurrences(r.Context(), store.OccurrenceQuery{
-		From:  from,
-		To:    to,
-		Loc:   loc,
-		Owner: f.Owner,
-	})
+	var from, to time.Time
+	var week time.Time
+	if f.Layout == "" {
+		week = s.clampWeek(parseWeek(f.Week, loc, now), now)
+		f.Week = weekKey(week, now)
+		from, to = week, week.AddDate(0, 0, 7)
+	} else {
+		from = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+		to = from.AddDate(0, 0, f.Days)
+	}
+
+	rows, err := s.cfg.Store.Occurrences(r.Context(), store.OccurrenceQuery{From: from, To: to, Loc: loc})
 	if err != nil {
 		s.log.Error("web query failed", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	cals, err := s.cfg.Store.ServedCalendars(r.Context())
+	if err != nil {
+		s.log.Error("web calendars query failed", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	keyOf := make(map[int64]string, len(cals))
+	served := make(map[string]bool, len(cals))
+	for _, c := range cals {
+		k := slug.Calendar(c.CredentialRef, c.RemoteID)
+		keyOf[c.ID], served[k] = k, true
+	}
+	// A key from an old bookmark for a calendar no longer served would
+	// otherwise filter everything out with no chip left to clear it.
+	f.Calendars = slices.DeleteFunc(f.Calendars, func(k string) bool { return !served[k] })
 
 	var pred views.Predicate
 	if f.View != "" {
@@ -180,6 +249,12 @@ func (s *Server) renderWeb(w http.ResponseWriter, r *http.Request, tmpl string) 
 	for _, row := range rows {
 		for _, t := range row.Tags {
 			tagSet[t] = struct{}{}
+		}
+		if len(f.Owners) > 0 && !slices.Contains(f.Owners, row.Owner) {
+			continue
+		}
+		if len(f.Calendars) > 0 && !slices.Contains(f.Calendars, keyOf[row.CalendarID]) {
+			continue
 		}
 		if f.Tag != "" && !hasTag(row.Tags, f.Tag) {
 			continue
@@ -199,15 +274,18 @@ func (s *Server) renderWeb(w http.ResponseWriter, r *http.Request, tmpl string) 
 
 	conflicts := markConflicts(shown)
 	data := pageData{
-		Title:       "Concordia",
-		Columns:     f.Layout == "columns",
-		LayoutQuery: f.toggled("layout", "columns").query(),
-		Degraded:    degraded,
-		Chips:       s.buildChips(f, tagSet),
+		Title:    "Concordia",
+		Layouts:  layoutChips(f),
+		Columns:  f.Layout == "columns",
+		Degraded: degraded,
+		Chips:    s.buildChips(f, tagSet, cals),
 	}
-	if data.Columns {
+	switch f.Layout {
+	case "":
+		data.Week = s.buildWeek(f, shown, conflicts, week, loc, now)
+	case "columns":
 		data.Days = groupByDayColumns(shown, conflicts, s.people(), loc, now)
-	} else {
+	default:
 		data.Agenda = agendaData{Days: groupByDay(shown, conflicts, loc, now)}
 	}
 
@@ -217,7 +295,19 @@ func (s *Server) renderWeb(w http.ResponseWriter, r *http.Request, tmpl string) 
 	}
 }
 
-func (s *Server) buildChips(f filter, tagSet map[string]struct{}) chipSet {
+func layoutChips(f filter) []chip {
+	out := make([]chip, 0, 3)
+	for _, l := range []struct{ name, label string }{{"", "week"}, {"list", "list"}, {"columns", "columns"}} {
+		out = append(out, chip{
+			Label:  l.label,
+			Query:  f.withLayout(l.name).query(),
+			Active: f.Layout == l.name,
+		})
+	}
+	return out
+}
+
+func (s *Server) buildChips(f filter, tagSet map[string]struct{}, cals []store.ServedCalendar) chipSet {
 	var cs chipSet
 	for _, feed := range s.cfg.Feeds {
 		switch {
@@ -225,7 +315,7 @@ func (s *Server) buildChips(f filter, tagSet map[string]struct{}) chipSet {
 			cs.Owners = append(cs.Owners, chip{
 				Label:  feed.Owner,
 				Query:  f.toggled("owner", feed.Owner).query(),
-				Active: f.Owner == feed.Owner,
+				Active: slices.Contains(f.Owners, feed.Owner),
 				Class:  ownerClass(feed.Owner),
 			})
 		case feed.Predicate != nil:
@@ -235,6 +325,16 @@ func (s *Server) buildChips(f filter, tagSet map[string]struct{}) chipSet {
 				Active: f.View == feed.Name,
 			})
 		}
+	}
+	for _, c := range cals {
+		key := slug.Calendar(c.CredentialRef, c.RemoteID)
+		cs.Calendars = append(cs.Calendars, chip{
+			Label:  c.Name,
+			Detail: c.Account,
+			Query:  f.toggled("calendar", key).query(),
+			Active: slices.Contains(f.Calendars, key),
+			Class:  ownerClass(c.Person),
+		})
 	}
 	tags := make([]string, 0, len(tagSet))
 	for t := range tagSet {

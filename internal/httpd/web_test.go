@@ -79,7 +79,7 @@ func webServer(t *testing.T) *Server {
 
 func TestIndexRendersAgenda(t *testing.T) {
 	s := webServer(t)
-	rec := do(t, s, http.MethodGet, "/", nil)
+	rec := do(t, s, http.MethodGet, "/?layout=list", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
@@ -151,11 +151,21 @@ func TestStaticAssets(t *testing.T) {
 	if js := do(t, s, http.MethodGet, "/static/htmx.min.js", nil); js.Code != http.StatusOK {
 		t.Errorf("htmx.min.js status = %d", js.Code)
 	}
+	// Pages link the assets with a content version, so an upgrade is not
+	// hidden behind a day-cached stylesheet.
+	page := do(t, s, http.MethodGet, "/", nil).Body.String()
+	want := `href="/static/app.css?v=` + staticVersion() + `"`
+	if !strings.Contains(page, want) || len(staticVersion()) != 12 {
+		t.Errorf("page does not link %s", want)
+	}
+	if rec := do(t, s, http.MethodGet, "/static/app.css?v="+staticVersion(), nil); rec.Code != http.StatusOK {
+		t.Errorf("versioned asset status = %d", rec.Code)
+	}
 }
 
 func TestConflictMarkedInAgenda(t *testing.T) {
 	s := webServer(t)
-	body := do(t, s, http.MethodGet, "/", nil).Body.String()
+	body := do(t, s, http.MethodGet, "/?layout=list", nil).Body.String()
 
 	// Standup and Dentist overlap (both day+1, 09:00-10:00).
 	if !strings.Contains(body, `class="event owner`) {
@@ -179,7 +189,7 @@ func TestConflictMarkedInAgenda(t *testing.T) {
 
 func TestEmptyWindow(t *testing.T) {
 	s := webServer(t)
-	body := do(t, s, http.MethodGet, "/view?days=1", nil).Body.String()
+	body := do(t, s, http.MethodGet, "/view?layout=list&days=1", nil).Body.String()
 	// Nothing is scheduled for today (events start tomorrow).
 	if !strings.Contains(body, "Nothing scheduled") {
 		t.Errorf("empty window should show the empty state:\n%s", body)

@@ -172,6 +172,16 @@ copied to.
 
 ### Upgrade
 
+Build on a workstation for the server's architecture and copy the binary over
+(`GOARCH=arm64` for a Raspberry Pi):
+
+```
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o concordiad ./cmd/concordiad
+scp concordiad <server>:
+```
+
+Then on the server, from the directory holding the copy:
+
 ```
 sudo systemctl start concordia-backup.service        # snapshot first; waits until done
 sudo cp -p /usr/local/bin/concordiad /usr/local/bin/concordiad.prev
@@ -182,7 +192,9 @@ journalctl -u concordiad -n 30
 
 If the release changed a unit file, install it and run
 `sudo systemctl daemon-reload` before the restart. The daemon applies any new
-migrations on startup.
+migrations on startup. Open the web view afterwards; asset URLs carry a content
+version, so browsers load the new CSS without a forced reload. Remove the
+copied binary from your home directory when done.
 
 ### Roll back
 

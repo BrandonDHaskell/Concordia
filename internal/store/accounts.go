@@ -102,6 +102,41 @@ func (s *Store) EnabledCalendars(ctx context.Context) ([]model.Calendar, error) 
 	return scanCalendars(rows)
 }
 
+// ServedCalendar is an enabled calendar with the account it belongs to, for
+// the web view's calendar filter.
+type ServedCalendar struct {
+	ID            int64
+	Name          string
+	RemoteID      string
+	Account       string // the account's display name, its email
+	CredentialRef string
+	Person        string
+}
+
+// ServedCalendars lists the calendars whose events are served: enabled, in an
+// enabled account. Ordered by calendar name, then account.
+func (s *Store) ServedCalendars(ctx context.Context) ([]ServedCalendar, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT c.id, c.display_name, c.remote_id, a.display_name, a.credential_ref, a.person
+		FROM calendars c
+		JOIN accounts a ON a.id = c.account_id
+		WHERE c.enabled = 1 AND a.enabled = 1
+		ORDER BY c.display_name, a.display_name, c.id`)
+	if err != nil {
+		return nil, fmt.Errorf("store: list served calendars: %w", err)
+	}
+	defer rows.Close()
+	var out []ServedCalendar
+	for rows.Next() {
+		var c ServedCalendar
+		if err := rows.Scan(&c.ID, &c.Name, &c.RemoteID, &c.Account, &c.CredentialRef, &c.Person); err != nil {
+			return nil, fmt.Errorf("store: scanning served calendar: %w", err)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // CalendarByID loads one calendar. The scheduler reloads it before each sync so
 // it always uses the freshest sync token.
 func (s *Store) CalendarByID(ctx context.Context, id int64) (model.Calendar, error) {
@@ -630,4 +665,37 @@ func boolToInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// SetAccountPerson records the person config names for the account with
+// credential ref, and reports whether it changed. The person is copied into
+// every occurrence when the sync pass builds it, so a change clears the
+// account's sync tokens: the next pass does a full window sync and rebuilds
+// each occurrence with the new name (invariant 6: only the sync pass writes
+// occurrences). It returns ErrNotFound if no account has that ref.
+func (s *Store) SetAccountPerson(ctx context.Context, ref, person string) (bool, error) {
+	changed := false
+	err := s.WithTx(ctx, func(tx *sql.Tx) error {
+		var id int64
+		var cur string
+		err := tx.QueryRowContext(ctx, `SELECT id, person FROM accounts WHERE credential_ref = ?`, ref).Scan(&id, &cur)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("store: account %q: %w", ref, ErrNotFound)
+		}
+		if err != nil {
+			return fmt.Errorf("store: account %q: %w", ref, err)
+		}
+		if cur == person {
+			return nil
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET person = ? WHERE id = ?`, person, id); err != nil {
+			return fmt.Errorf("store: setting person of account %q: %w", ref, err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE calendars SET sync_token = NULL WHERE account_id = ?`, id); err != nil {
+			return fmt.Errorf("store: clearing sync tokens of account %q: %w", ref, err)
+		}
+		changed = true
+		return nil
+	})
+	return changed, err
 }

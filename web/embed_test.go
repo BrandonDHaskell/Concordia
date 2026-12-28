@@ -8,7 +8,9 @@ import (
 )
 
 func TestTemplatesParse(t *testing.T) {
-	_, err := template.ParseFS(Templates, "templates/*.html")
+	// The server supplies asset; parsing only needs the name defined.
+	funcs := template.FuncMap{"asset": func(string) string { return "" }}
+	_, err := template.New("").Funcs(funcs).ParseFS(Templates, "templates/*.html")
 	if err != nil {
 		t.Fatalf("templates do not parse: %v", err)
 	}

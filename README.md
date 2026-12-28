@@ -50,6 +50,28 @@ listed, pulls nothing. Removing a calendar from the list deletes what was
 stored from it; adding it back syncs it in full. `concordiad auth` prints each
 calendar with its id and whether it is included.
 
+Entries match the calendar's current name, so a calendar renamed at the
+provider must be renamed in `calendars` too, or it is dropped (the log says
+so). Listing the calendar id instead survives renames. Renaming an account's
+`person` takes effect at the next start: its calendars fully resync so every
+stored event carries the new name.
+
+## Web view
+
+The page at the `listen` address opens on the current week, Sunday to
+Saturday: all-day and multi-day events run across the top, timed events sit
+in their day's column. `prev`, `next`, and `this week` move a week at a time,
+within the sync window. `list` shows the next 14 days as an agenda (`days=`
+changes the length) and `columns` lays each day out per person.
+
+Filter buttons select any number of people and calendars. An event shows when
+it matches one of the selected people and one of the selected calendars; a
+group with nothing selected does not filter. Calendar buttons show the
+calendar name and its account's email, and each event shows its person and
+calendar. The filters live in the URL (`?owner=alex&owner=sam&calendar=...`),
+so a filtered week can be bookmarked; calendar keys stay valid across a
+calendar rename. The page updates itself when a sync changes something.
+
 ## Filtering
 
 Three layers, applied when occurrences are materialized:
