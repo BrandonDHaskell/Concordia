@@ -71,35 +71,83 @@ func (s *Store) UpsertEvent(ctx context.Context, tx *sql.Tx, ev model.Event) (in
 	return id, nil
 }
 
-// TombstoneEvent marks the event with the given remote id deleted and clears
-// its occurrences. It returns the event's uid so the caller can re-expand that
-// series (a deleted override lets the underlying instance reappear), or "" if
-// no live event matched.
-func (s *Store) TombstoneEvent(ctx context.Context, tx *sql.Tx, calendarID int64, remoteID string) (string, error) {
-	var id int64
-	var uid string
-	err := tx.QueryRowContext(ctx, `
-		SELECT id, uid FROM events
-		WHERE calendar_id = ? AND remote_id = ? AND deleted_at IS NULL`,
-		calendarID, remoteID,
-	).Scan(&id, &uid)
-	if err == sql.ErrNoRows {
-		return "", nil
+// TombstoneEvent marks every live event with the given remote id deleted and
+// clears their occurrences. A CalDAV resource holds a recurring master and its
+// overrides under one remote id, so a deletion can cover several rows. It
+// returns their distinct uids so the caller can re-expand those series (a
+// deleted override lets the underlying instance reappear), or nil if no live
+// event matched.
+func (s *Store) TombstoneEvent(ctx context.Context, tx *sql.Tx, calendarID int64, remoteID string) ([]string, error) {
+	return s.tombstoneWhere(ctx, tx, calendarID, remoteID, nil)
+}
+
+// TombstoneMissing marks deleted the live events with the given remote id
+// whose (uid, recurrence_id) is not among keep, and clears their occurrences.
+// When a CalDAV resource changes it arrives whole, so an override absent from
+// it was removed upstream. It returns the distinct uids tombstoned. Must run in
+// the sync transaction, after keep has been upserted.
+func (s *Store) TombstoneMissing(ctx context.Context, tx *sql.Tx, calendarID int64, remoteID string, keep []model.Event) ([]string, error) {
+	kept := make(map[[2]string]struct{}, len(keep))
+	for _, ev := range keep {
+		kept[[2]string{ev.UID, ev.RecurrenceID}] = struct{}{}
 	}
+	return s.tombstoneWhere(ctx, tx, calendarID, remoteID, func(uid, rid string) bool {
+		_, ok := kept[[2]string{uid, rid}]
+		return !ok
+	})
+}
+
+// tombstoneWhere tombstones the live rows with remoteID that match, or all of
+// them when match is nil.
+func (s *Store) tombstoneWhere(ctx context.Context, tx *sql.Tx, calendarID int64, remoteID string, match func(uid, rid string) bool) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, uid, recurrence_id FROM events
+		WHERE calendar_id = ? AND remote_id = ? AND deleted_at IS NULL`,
+		calendarID, remoteID)
 	if err != nil {
-		return "", fmt.Errorf("store: finding event %s to tombstone: %w", remoteID, err)
+		return nil, fmt.Errorf("store: finding events %s to tombstone: %w", remoteID, err)
+	}
+	type target struct {
+		id  int64
+		uid string
+	}
+	var targets []target
+	for rows.Next() {
+		var t target
+		var rid string
+		if err := rows.Scan(&t.id, &t.uid, &rid); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("store: reading events %s to tombstone: %w", remoteID, err)
+		}
+		if match == nil || match(t.uid, rid) {
+			targets = append(targets, t)
+		}
+	}
+	// The rows must be closed before the updates below reuse the transaction's
+	// connection.
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, fmt.Errorf("store: finding events %s to tombstone: %w", remoteID, err)
 	}
 
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE events SET deleted_at = ?, status = ? WHERE id = ?`,
-		time.Now().UTC().Format(timeLayout), model.StatusCancelled, id,
-	); err != nil {
-		return "", fmt.Errorf("store: tombstoning event %s: %w", remoteID, err)
+	now := time.Now().UTC().Format(timeLayout)
+	var uids []string
+	for _, t := range targets {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE events SET deleted_at = ?, status = ? WHERE id = ?`,
+			now, model.StatusCancelled, t.id,
+		); err != nil {
+			return nil, fmt.Errorf("store: tombstoning event %s: %w", remoteID, err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM occurrences WHERE event_id = ?`, t.id); err != nil {
+			return nil, fmt.Errorf("store: clearing occurrences for %s: %w", remoteID, err)
+		}
+		if !slices.Contains(uids, t.uid) {
+			uids = append(uids, t.uid)
+		}
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM occurrences WHERE event_id = ?`, id); err != nil {
-		return "", fmt.Errorf("store: clearing occurrences for %s: %w", remoteID, err)
-	}
-	return uid, nil
+	return uids, nil
 }
 
 // PurgeTombstones deletes a calendar's tombstoned events whose deleted_at is

@@ -131,15 +131,15 @@ func TestGraphToleratesRFC3339(t *testing.T) {
 }
 
 func TestEventDispatchGraph(t *testing.T) {
-	ev, err := Event(model.ProviderGraph, graphRaw(`{
+	evs, err := Event(model.ProviderGraph, graphRaw(`{
 		"id": "EV1", "subject": "x", "type": "singleInstance",
 		"start": {"dateTime": "2026-09-10T16:00:00.0000000", "timeZone": "UTC"}
 	}`), plainCal)
 	if err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
-	if ev.RemoteID != "EV1" {
-		t.Errorf("remote id = %q", ev.RemoteID)
+	if len(evs) != 1 || evs[0].RemoteID != "EV1" {
+		t.Errorf("dispatch = %+v, want one event EV1", evs)
 	}
 }
 

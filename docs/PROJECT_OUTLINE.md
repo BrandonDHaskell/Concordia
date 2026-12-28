@@ -151,6 +151,10 @@ Notes:
   window.
 - `events.remote_id` is the provider's per-calendar id that tombstones arrive
   keyed by; `uid` is the iCalendar UID shared by a series and its overrides.
+  A Google or Graph id names one row. A CalDAV href names a resource that
+  holds a master and its overrides, so several rows can share it: a tombstone
+  covers all of them, and when the resource changes, rows missing from it are
+  tombstoned.
 - Calendars and accounts are disabled, never deleted, when a provider stops
   listing them or config drops them. Their rows stay but are not served. A
   calendar or account config drops also has its events deleted.

@@ -30,9 +30,10 @@ var ErrCalendarExcluded = errors.New("syncer: calendar no longer included")
 // Nothing is written; the caller retries with the calendar reloaded.
 var ErrRedactionChanged = errors.New("syncer: calendar redaction changed during sync")
 
-// Normalizer turns a raw provider event into a model.Event. normalize.Event
-// satisfies it.
-type Normalizer func(providerKind string, raw provider.RawEvent, cal model.Calendar) (model.Event, error)
+// Normalizer turns a raw provider event into model.Events. A CalDAV resource
+// yields a recurring master plus its overrides, all with the raw event's
+// RemoteID; Google and Graph yield one. normalize.Event satisfies it.
+type Normalizer func(providerKind string, raw provider.RawEvent, cal model.Calendar) ([]model.Event, error)
 
 // Result summarizes one calendar sync.
 type Result struct {
@@ -87,15 +88,17 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 	touched := make(map[string]struct{})
 	unparsed := make(map[string]struct{})
 	for _, rawEv := range delta.Changed {
-		ev, err := norm(providerKind, rawEv, cal)
+		evs, err := norm(providerKind, rawEv, cal)
 		if err != nil {
 			log.Warn("skipping event that failed to normalize", "remote_id", rawEv.RemoteID, "err", err)
 			unparsed[rawEv.RemoteID] = struct{}{}
 			continue
 		}
-		ev.CalendarID = cal.ID
-		normalized = append(normalized, ev)
-		touched[ev.UID] = struct{}{}
+		for _, ev := range evs {
+			ev.CalendarID = cal.ID
+			normalized = append(normalized, ev)
+			touched[ev.UID] = struct{}{}
+		}
 	}
 
 	res := Result{
@@ -139,12 +142,18 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 			}
 		}
 
+		pruned, err := s.pruneMissing(ctx, tx, cal.ID, normalized, unparsed, touched)
+		if err != nil {
+			return err
+		}
+		wrote = wrote || pruned
+
 		for _, remoteID := range delta.Deleted {
-			uid, err := s.Store.TombstoneEvent(ctx, tx, cal.ID, remoteID)
+			uids, err := s.Store.TombstoneEvent(ctx, tx, cal.ID, remoteID)
 			if err != nil {
 				return err
 			}
-			if uid != "" {
+			for _, uid := range uids {
 				touched[uid] = struct{}{}
 				wrote = true
 			}
@@ -191,6 +200,33 @@ func (s *Syncer) Calendar(ctx context.Context, p provider.Provider, norm Normali
 	return res, nil
 }
 
+// pruneMissing tombstones stored rows that share a remote id with a changed
+// event but were not in it. A CalDAV resource arrives whole, so an override
+// missing from it was removed upstream; for Google and Graph each remote id is
+// one row and nothing is pruned. A remote id with any part that failed to
+// normalize is left alone, so the stored version of that part survives.
+func (s *Syncer) pruneMissing(ctx context.Context, tx *sql.Tx, calID int64, changed []model.Event, unparsed, touched map[string]struct{}) (bool, error) {
+	byRemote := make(map[string][]model.Event)
+	for _, ev := range changed {
+		byRemote[ev.RemoteID] = append(byRemote[ev.RemoteID], ev)
+	}
+	pruned := false
+	for remoteID, keep := range byRemote {
+		if _, bad := unparsed[remoteID]; bad {
+			continue
+		}
+		uids, err := s.Store.TombstoneMissing(ctx, tx, calID, remoteID, keep)
+		if err != nil {
+			return false, err
+		}
+		for _, uid := range uids {
+			touched[uid] = struct{}{}
+			pruned = true
+		}
+	}
+	return pruned, nil
+}
+
 // reconcile tombstones live events absent from a full-resync payload. Events
 // the provider did return but that failed to normalize (unparsed) still exist
 // upstream, so they are kept.
@@ -212,11 +248,11 @@ func (s *Syncer) reconcile(ctx context.Context, tx *sql.Tx, calID int64, present
 		if _, ok := keep[remoteID]; ok {
 			continue
 		}
-		uid, err := s.Store.TombstoneEvent(ctx, tx, calID, remoteID)
+		uids, err := s.Store.TombstoneEvent(ctx, tx, calID, remoteID)
 		if err != nil {
 			return 0, err
 		}
-		if uid != "" {
+		for _, uid := range uids {
 			touched[uid] = struct{}{}
 		}
 		deleted++

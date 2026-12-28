@@ -19,16 +19,23 @@ import (
 // RedactedSummary is what a redacted event's summary becomes.
 const RedactedSummary = model.RedactedSummary
 
-// Event normalizes one raw event from the named provider.
-func Event(providerKind string, raw provider.RawEvent, cal model.Calendar) (model.Event, error) {
+// Event normalizes one raw event from the named provider. Google and Graph
+// payloads are one event each.
+func Event(providerKind string, raw provider.RawEvent, cal model.Calendar) ([]model.Event, error) {
+	var ev model.Event
+	var err error
 	switch providerKind {
 	case model.ProviderGoogle:
-		return Google(raw, cal)
+		ev, err = Google(raw, cal)
 	case model.ProviderGraph:
-		return Graph(raw, cal)
+		ev, err = Graph(raw, cal)
 	default:
-		return model.Event{}, fmt.Errorf("normalize: no normalizer for provider %q", providerKind)
+		return nil, fmt.Errorf("normalize: no normalizer for provider %q", providerKind)
 	}
+	if err != nil {
+		return nil, err
+	}
+	return []model.Event{ev}, nil
 }
 
 func redact(e *model.Event) {
