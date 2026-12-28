@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -196,14 +197,14 @@ func TestTombstoneEvent(t *testing.T) {
 		}})
 	})
 
-	var uid string
+	var uids []string
 	inTx(t, ctx, s, func(tx *sql.Tx) error {
 		var err error
-		uid, err = s.TombstoneEvent(ctx, tx, cal.ID, "g1")
+		uids, err = s.TombstoneEvent(ctx, tx, cal.ID, "g1")
 		return err
 	})
-	if uid != "u1" {
-		t.Errorf("TombstoneEvent uid = %q, want u1", uid)
+	if !slices.Equal(uids, []string{"u1"}) {
+		t.Errorf("TombstoneEvent uids = %q, want [u1]", uids)
 	}
 
 	n, err := s.CountOccurrences(ctx, cal.ID)
@@ -220,8 +221,8 @@ func TestTombstoneEvent(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if got != "" {
-			t.Errorf("re-tombstone returned uid %q, want empty", got)
+		if len(got) != 0 {
+			t.Errorf("re-tombstone returned uids %q, want none", got)
 		}
 		return nil
 	})
@@ -229,8 +230,106 @@ func TestTombstoneEvent(t *testing.T) {
 	// Unknown remote id: no-op, no error.
 	inTx(t, ctx, s, func(tx *sql.Tx) error {
 		got, err := s.TombstoneEvent(ctx, tx, cal.ID, "nope")
-		if got != "" || err != nil {
+		if len(got) != 0 || err != nil {
 			t.Errorf("TombstoneEvent(nope) = (%q, %v)", got, err)
+		}
+		return nil
+	})
+}
+
+// seedResource stores a CalDAV-style resource: a master and two overrides
+// under one remote id, each with an occurrence.
+func seedResource(t *testing.T, ctx context.Context, s *Store, calID int64) {
+	t.Helper()
+	start := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
+	inTx(t, ctx, s, func(tx *sql.Tx) error {
+		for _, rid := range []string{"", "2026-09-17T12:00:00Z", "2026-09-24T12:00:00Z"} {
+			id, err := s.UpsertEvent(ctx, tx, model.Event{
+				CalendarID: calID, RemoteID: "/cal/series.ics", UID: "series", RecurrenceID: rid,
+				Status: model.StatusConfirmed, Start: start, End: start.Add(time.Hour),
+			})
+			if err != nil {
+				return err
+			}
+			if err := s.ReplaceOccurrences(ctx, tx, id, []model.Occurrence{{
+				EventID: id, Owner: "alex", Start: start, End: start.Add(time.Hour),
+			}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func liveRecurrenceIDs(t *testing.T, ctx context.Context, s *Store, calID int64) []string {
+	t.Helper()
+	var out []string
+	inTx(t, ctx, s, func(tx *sql.Tx) error {
+		evs, err := s.EventsByUIDs(ctx, tx, calID, []string{"series"})
+		for _, ev := range evs {
+			if ev.DeletedAt.IsZero() {
+				out = append(out, ev.RecurrenceID)
+			}
+		}
+		return err
+	})
+	slices.Sort(out)
+	return out
+}
+
+func TestTombstoneEventCoversEveryRowOfAResource(t *testing.T) {
+	s, ctx := migratedStore(t)
+	cal := calendarFixture(t, ctx, s)
+	seedResource(t, ctx, s, cal.ID)
+
+	var uids []string
+	inTx(t, ctx, s, func(tx *sql.Tx) error {
+		var err error
+		uids, err = s.TombstoneEvent(ctx, tx, cal.ID, "/cal/series.ics")
+		return err
+	})
+	if !slices.Equal(uids, []string{"series"}) {
+		t.Errorf("uids = %q, want [series] once", uids)
+	}
+	if live := liveRecurrenceIDs(t, ctx, s, cal.ID); len(live) != 0 {
+		t.Errorf("live rows after tombstone = %q, want none", live)
+	}
+	if n, err := s.CountOccurrences(ctx, cal.ID); err != nil || n != 0 {
+		t.Errorf("occurrences = %d, %v; want 0", n, err)
+	}
+}
+
+func TestTombstoneMissingKeepsOnlyListedRows(t *testing.T) {
+	s, ctx := migratedStore(t)
+	cal := calendarFixture(t, ctx, s)
+	seedResource(t, ctx, s, cal.ID)
+
+	keep := []model.Event{
+		{UID: "series"},
+		{UID: "series", RecurrenceID: "2026-09-24T12:00:00Z"},
+	}
+	var uids []string
+	inTx(t, ctx, s, func(tx *sql.Tx) error {
+		var err error
+		uids, err = s.TombstoneMissing(ctx, tx, cal.ID, "/cal/series.ics", keep)
+		return err
+	})
+	if !slices.Equal(uids, []string{"series"}) {
+		t.Errorf("uids = %q, want [series]", uids)
+	}
+	want := []string{"", "2026-09-24T12:00:00Z"}
+	if live := liveRecurrenceIDs(t, ctx, s, cal.ID); !slices.Equal(live, want) {
+		t.Errorf("live rows = %q, want %q", live, want)
+	}
+	if n, err := s.CountOccurrences(ctx, cal.ID); err != nil || n != 2 {
+		t.Errorf("occurrences = %d, %v; want 2, the pruned row's cleared", n, err)
+	}
+
+	// Nothing missing: no-op.
+	inTx(t, ctx, s, func(tx *sql.Tx) error {
+		got, err := s.TombstoneMissing(ctx, tx, cal.ID, "/cal/series.ics", keep)
+		if len(got) != 0 || err != nil {
+			t.Errorf("second TombstoneMissing = (%q, %v), want none", got, err)
 		}
 		return nil
 	})

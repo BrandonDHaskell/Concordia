@@ -5,8 +5,8 @@ Guidance for Claude Code working in this repository.
 ## What this is
 
 Concordia is a read-only household calendar aggregator. It pulls events from
-Google Calendar and Microsoft Graph (iCloud CalDAV is planned, not yet
-implemented), normalizes them into one SQLite store, and serves them back as
+Google Calendar and Microsoft Graph (iCloud CalDAV is in progress, not yet
+usable), normalizes them into one SQLite store, and serves them back as
 filterable CalDAV collections, ICS feeds, and a live web view. It runs as a
 single systemd service on a LAN host. See `docs/PROJECT_OUTLINE.md` for the
 full design.
@@ -122,13 +122,20 @@ cmd/concordiad                       wiring only: config, providers, servers
   delta), or every recurring event is stored untitled and recurring all-day
   events become timed. Graph throttles per mailbox, honor `Retry-After`
   exactly.
-- **iCloud.** Not implemented yet; config rejects `provider = "icloud"` at
-  startup. When it is built: CalDAV over `caldav.icloud.com` with an
-  app-specific password, `sync-collection` REPORT for deltas, and a full
-  `calendar-query` on a `valid-sync-token` precondition failure. iCloud
-  VTIMEZONE definitions are sometimes non-standard, so parse defensively and
-  fall back to the IANA zone by tzid name (the expander already falls back to
-  the series zone for an EXDATE TZID it cannot load).
+- **iCloud.** The provider is in `internal/provider/caldav` and the
+  normalizer in `internal/normalize/ical.go`, but it is not wired in yet:
+  config still rejects `provider = "icloud"` at startup. CalDAV over
+  `caldav.icloud.com` with an app-specific password, `sync-collection`
+  REPORT for deltas, and a full `calendar-query` on a `valid-sync-token`
+  precondition failure. Every request goes through a transport that refuses
+  any method but PROPFIND and REPORT and any host outside the endpoint's
+  domain; keep it that way. One CalDAV resource (href) holds a recurring
+  master and its overrides, so several event rows share a remote id: a
+  tombstone covers them all, and the syncer prunes rows a changed resource no
+  longer contains (`store.TombstoneMissing`). iCloud VTIMEZONE definitions
+  are sometimes non-standard, so the normalizer resolves a TZID to an IANA
+  zone (the TZID, X-LIC-LOCATION, or a trailing Area/City) before falling
+  back to the definition's standard offset.
 
 ## Expansion rules
 
