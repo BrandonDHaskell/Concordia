@@ -31,6 +31,21 @@ func syncAccountsWithConfig(ctx context.Context, cfg *config.Config, st *store.S
 	for _, ref := range disabled {
 		log.Info("account not included in config, disabled and its stored events deleted", "credential_ref", ref)
 	}
+	// The person is otherwise only written at auth, so a rename in config
+	// would never reach stored events.
+	for _, a := range active {
+		changed, err := st.SetAccountPerson(ctx, a.Ref(), a.Person)
+		if errors.Is(err, store.ErrNotFound) {
+			continue // not signed in yet; auth stores the person
+		}
+		if err != nil {
+			return err
+		}
+		if changed {
+			log.Info("account person changed in config, its calendars will fully resync",
+				"account", a.Label(), "person", a.Person)
+		}
+	}
 	for i, a := range cfg.Accounts {
 		if !a.Active() {
 			log.Warn("account has no email or no calendars, nothing is synced for it",
@@ -117,7 +132,7 @@ func (lc *listingChecker) check(acct model.Account, listed []model.Calendar) {
 			continue
 		}
 		lc.warned[key] = true
-		lc.log.Warn("calendars entry matches no calendar of the account",
+		lc.log.Warn("calendars entry matches no calendar of the account; if the calendar was renamed, put its new name in calendars",
 			"account", a.Label(), "entry", name)
 	}
 }

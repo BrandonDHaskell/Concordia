@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -371,3 +372,37 @@ func TestCalendarRedactInTx(t *testing.T) {
 // Disabling, re-enabling or renaming a calendar, or changing which accounts
 // are enabled, changes what is served, so it bumps change_seq for open web
 // views and the CalDAV cache. A no-op reconcile does not.
+
+func TestSetAccountPersonClearsTokensOnChange(t *testing.T) {
+	s, ctx := migratedStore(t)
+	cal := calendarFixture(t, ctx, s) // account "gmail", person "alex"
+	setToken := func() {
+		inTx(t, ctx, s, func(tx *sql.Tx) error {
+			return s.SetSyncToken(ctx, tx, cal.ID, "tok", time.Now())
+		})
+	}
+	setToken()
+
+	changed, err := s.SetAccountPerson(ctx, "gmail", "alex")
+	if err != nil || changed {
+		t.Fatalf("same person: changed=%v err=%v, want false, nil", changed, err)
+	}
+	if c, _ := s.CalendarByID(ctx, cal.ID); c.SyncToken != "tok" {
+		t.Error("unchanged person cleared the sync token")
+	}
+
+	changed, err = s.SetAccountPerson(ctx, "gmail", "Alex")
+	if err != nil || !changed {
+		t.Fatalf("renamed person: changed=%v err=%v, want true, nil", changed, err)
+	}
+	if a, _ := s.AccountByCredentialRef(ctx, "gmail"); a.Person != "Alex" {
+		t.Errorf("person = %q, want Alex", a.Person)
+	}
+	if c, _ := s.CalendarByID(ctx, cal.ID); c.SyncToken != "" {
+		t.Error("renamed person kept the sync token; old occurrences would keep the old name")
+	}
+
+	if _, err := s.SetAccountPerson(ctx, "missing", "x"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown ref: err = %v, want ErrNotFound", err)
+	}
+}

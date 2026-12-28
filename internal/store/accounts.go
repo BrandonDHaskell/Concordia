@@ -631,3 +631,36 @@ func boolToInt(b bool) int {
 	}
 	return 0
 }
+
+// SetAccountPerson records the person config names for the account with
+// credential ref, and reports whether it changed. The person is copied into
+// every occurrence when the sync pass builds it, so a change clears the
+// account's sync tokens: the next pass does a full window sync and rebuilds
+// each occurrence with the new name (invariant 6: only the sync pass writes
+// occurrences). It returns ErrNotFound if no account has that ref.
+func (s *Store) SetAccountPerson(ctx context.Context, ref, person string) (bool, error) {
+	changed := false
+	err := s.WithTx(ctx, func(tx *sql.Tx) error {
+		var id int64
+		var cur string
+		err := tx.QueryRowContext(ctx, `SELECT id, person FROM accounts WHERE credential_ref = ?`, ref).Scan(&id, &cur)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("store: account %q: %w", ref, ErrNotFound)
+		}
+		if err != nil {
+			return fmt.Errorf("store: account %q: %w", ref, err)
+		}
+		if cur == person {
+			return nil
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET person = ? WHERE id = ?`, person, id); err != nil {
+			return fmt.Errorf("store: setting person of account %q: %w", ref, err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE calendars SET sync_token = NULL WHERE account_id = ?`, id); err != nil {
+			return fmt.Errorf("store: clearing sync tokens of account %q: %w", ref, err)
+		}
+		changed = true
+		return nil
+	})
+	return changed, err
+}

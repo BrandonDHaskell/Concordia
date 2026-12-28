@@ -128,3 +128,34 @@ func TestListingCheckerWarnsOnce(t *testing.T) {
 		t.Errorf("warned %d times, want once:\n%s", n, logs.String())
 	}
 }
+
+// A person renamed in config reaches the stored account at the next start and
+// forces a full resync, so stored occurrences pick up the new name.
+func TestStartupAppliesRenamedPerson(t *testing.T) {
+	st, ctx := openTestStore(t)
+	acct := config.Account{Person: "alex", Provider: model.ProviderGoogle, Email: "alex@example.com", Calendars: []string{"Family"}}
+	cal := seedAccount(t, ctx, st, acct, "Family")["Family"]
+	if err := st.WithTx(ctx, func(tx *sql.Tx) error {
+		return st.SetSyncToken(ctx, tx, cal.ID, "tok", time.Now())
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	acct.Person = "Alex"
+	var logs bytes.Buffer
+	cfg := &config.Config{Accounts: []config.Account{acct}}
+	if err := syncAccountsWithConfig(ctx, cfg, st, slog.New(slog.NewTextHandler(&logs, nil))); err != nil {
+		t.Fatal(err)
+	}
+
+	row, err := st.AccountByCredentialRef(ctx, acct.Ref())
+	if err != nil || row.Person != "Alex" {
+		t.Fatalf("stored person = %q (err %v), want Alex", row.Person, err)
+	}
+	if c, _ := st.CalendarByID(ctx, cal.ID); c.SyncToken != "" {
+		t.Error("sync token kept; stored occurrences would keep the old name")
+	}
+	if !strings.Contains(logs.String(), "person changed") {
+		t.Errorf("no log line for the rename:\n%s", logs.String())
+	}
+}

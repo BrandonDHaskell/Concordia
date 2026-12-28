@@ -323,7 +323,7 @@ func (sc *Scheduler) discover(ctx context.Context) {
 		}
 
 		for _, c := range ch.Excluded {
-			alog.Info("calendar not included in config, its stored events deleted", "calendar_id", c.RemoteID, "calendar", c.DisplayName)
+			alog.Info("calendar not included in config, its stored events deleted (a calendar renamed at the provider must be renamed in calendars too)", "calendar_id", c.RemoteID, "calendar", c.DisplayName)
 		}
 
 		if sc.Redacts == nil {
