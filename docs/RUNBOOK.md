@@ -63,11 +63,17 @@ copied to.
 
    ```
    sudo systemd-creds encrypt --name=google_oauth client_secret_XXXX.json /etc/concordia/google_oauth.cred
-   rm client_secret_XXXX.json
+   shred -u client_secret_XXXX.json
    ```
 
    The credential is bound to this host's key, so it cannot be decrypted
    elsewhere. `--name` must be `google_oauth` to match the unit.
+
+   On a host without disk encryption or a TPM, `systemd-creds` warns that
+   `/var/lib/systemd/credential.secret` is not on encrypted media. The
+   credential still works and stays unreadable to other users, but anyone
+   with root or the raw disk can decrypt it. Full-disk encryption or a TPM
+   closes that gap.
 
    With no Google accounts, there is no `.cred` file, and systemd refuses to
    start a unit whose credential file is missing. Remove the
@@ -96,13 +102,38 @@ copied to.
        /usr/local/bin/concordiad auth google --account alex@example.com -config /etc/concordia/config.toml
    ```
 
-   It prints an authorization URL whose redirect points at
-   `127.0.0.1:<port>` on the server. To finish in a workstation's browser,
-   forward that port from a second terminal, then open the URL locally:
+   It prints an authorization URL and waits. The provider redirects the
+   browser to `http://127.0.0.1:<port>/callback`, and `127.0.0.1` is the
+   machine the browser runs on, so when you sign in from a workstation the
+   redirect never reaches the server on its own. Hand it over in one of two
+   ways:
 
-   ```
-   ssh -N -L <port>:127.0.0.1:<port> <server>
-   ```
+   - **Paste the callback address** (simplest). Open the URL, approve
+     access, and let the browser fail with "refused to connect". Copy the
+     full address from the address bar, then in a second terminal run:
+
+     ```
+     ssh <server> 'read -r u; curl -sS "$u"'
+     ```
+
+     Paste the address and press Enter. Reading it from standard input keeps
+     your shell from mangling it: Microsoft codes contain `!`, which bash
+     history expansion rewrites inside double quotes.
+
+   - **Forward the port.** Read `<port>` from the printed URL, start the
+     tunnel in a second terminal, and only then open the URL:
+
+     ```
+     ssh -N -L <port>:127.0.0.1:<port> <server>
+     ```
+
+     The port is random on every run, so the tunnel has to be started fresh
+     for each sign-in.
+
+   `sudo` needs a terminal for its password prompt, so run these from an
+   interactive terminal (use `ssh -t <server> 'sudo ...'` when running them
+   remotely). The callback code is single-use and expires within minutes; do
+   not paste it anywhere else.
 
    The flow times out after five minutes. On success it lists the account's
    calendars. The running daemon picks the account up within `rescan`
@@ -123,9 +154,13 @@ copied to.
    ```
    systemctl status concordiad
    journalctl -u concordiad -f
-   curl -s http://127.0.0.1:8080/healthz
-   curl -s http://127.0.0.1:8080/metrics | grep -v '^#'
+   curl -s http://<listen>/healthz
+   curl -s http://<listen>/metrics | grep -v '^#'
    ```
+
+   `<listen>` is the `listen` value from `/etc/concordia/config.toml`, for
+   example `192.0.2.10:8080`. A daemon bound to a LAN address does not answer
+   on `127.0.0.1`.
 
    Each calendar logs a `calendar window resynced` line after its first full
    sync, and its series appear in `/metrics`. Then open the web view from
@@ -277,7 +312,7 @@ format. Read it with `curl` (use the `listen` address from
 `/etc/concordia/config.toml`):
 
 ```
-curl -s http://127.0.0.1:8080/metrics | grep -v '^#'
+curl -s http://<listen>/metrics | grep -v '^#'
 ```
 
 A Prometheus server or agent can scrape the same URL unchanged.
