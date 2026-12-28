@@ -76,10 +76,12 @@ func New(cfg Config) *Server {
 		now = time.Now
 	}
 	s := &Server{
-		cfg:  cfg,
-		log:  cfg.Log,
-		now:  now,
-		tmpl: template.Must(template.ParseFS(web.Templates, "templates/*.html")),
+		cfg: cfg,
+		log: cfg.Log,
+		now: now,
+		tmpl: template.Must(template.New("").Funcs(template.FuncMap{
+			"asset": assetURL(staticVersion()),
+		}).ParseFS(web.Templates, "templates/*.html")),
 		hub:  newHub(),
 		byID: make(map[string]Feed, len(cfg.Feeds)),
 	}
@@ -119,6 +121,30 @@ func (s *Server) displayLoc() *time.Location {
 		return s.cfg.DisplayTZ
 	}
 	return time.Local
+}
+
+// staticVersion hashes the embedded static files. Asset URLs carry it, so a
+// browser holding a day-cached copy fetches the new file right after an
+// upgrade instead of rendering new markup with old CSS.
+func staticVersion() string {
+	h := sha1.New()
+	_ = fs.WalkDir(web.Static, "static", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(web.Static, path)
+		if err != nil {
+			return err
+		}
+		h.Write([]byte(path))
+		h.Write(b)
+		return nil
+	})
+	return fmt.Sprintf("%x", h.Sum(nil))[:12]
+}
+
+func assetURL(version string) func(name string) string {
+	return func(name string) string { return "/static/" + name + "?v=" + version }
 }
 
 // cacheControl adds a day-long cache header to vendored static assets.

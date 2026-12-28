@@ -35,18 +35,23 @@ func TestColumnsLayoutRenders(t *testing.T) {
 func TestLayoutToggle(t *testing.T) {
 	s := webServer(t)
 
-	list := do(t, s, http.MethodGet, "/", nil).Body.String()
-	if !strings.Contains(list, `hx-get="/view?layout=columns"`) {
-		t.Errorf("list view should link to the columns layout:\n%s", list)
+	week := do(t, s, http.MethodGet, "/", nil).Body.String()
+	for _, want := range []string{`hx-get="/view?layout=list"`, `hx-get="/view?layout=columns"`, `class="week-grid week-cols"`} {
+		if !strings.Contains(week, want) {
+			t.Errorf("default (week) page missing %q", want)
+		}
 	}
-	if strings.Contains(list, `class="columns"`) {
+	if strings.Contains(week, `class="columns"`) {
 		t.Error("default view rendered columns")
 	}
 
 	cols := do(t, s, http.MethodGet, "/?layout=columns", nil).Body.String()
-	// From columns, the toggle goes back to the list (no layout param).
+	// From columns, the week link carries no layout param.
 	if !strings.Contains(cols, `hx-get="/view"`) {
-		t.Errorf("columns view should link back to the list:\n%s", cols)
+		t.Errorf("columns view should link back to the week:\n%s", cols)
+	}
+	if !strings.Contains(cols, `class="layout-toggle active" href="/?layout=columns"`) {
+		t.Errorf("columns link not marked active:\n%s", cols)
 	}
 }
 

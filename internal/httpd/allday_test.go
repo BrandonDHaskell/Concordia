@@ -71,8 +71,8 @@ func TestAllDayEventsLandOnTheirOwnDateWestOfUTC(t *testing.T) {
 		query string
 		want  []string
 	}{
-		{"/view?days=1", []string{"Today", "ALLDAY-14", "EVENING-14"}},
-		{"/view?days=2", []string{"Today", "ALLDAY-14", "EVENING-14", "Tomorrow", "ALLDAY-15"}},
+		{"/view?layout=list&days=1", []string{"Today", "ALLDAY-14", "EVENING-14"}},
+		{"/view?layout=list&days=2", []string{"Today", "ALLDAY-14", "EVENING-14", "Tomorrow", "ALLDAY-15"}},
 	}
 	marker := regexp.MustCompile(`Today|Tomorrow|(?:Sun|Mon|Tue) Sep \d+|ALLDAY-\d+|EVENING-\d+`)
 	for _, tt := range tests {

@@ -406,3 +406,22 @@ func TestSetAccountPersonClearsTokensOnChange(t *testing.T) {
 		t.Errorf("unknown ref: err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestServedCalendars(t *testing.T) {
+	s, ctx := migratedStore(t)
+	cal := calendarFixture(t, ctx, s) // "Primary" in account "Gmail"
+	_, _ = s.UpsertCalendar(ctx, model.Calendar{AccountID: cal.AccountID, RemoteID: "off", DisplayName: "Off", Enabled: false})
+	other, _ := s.UpsertAccount(ctx, model.Account{Person: "sam", Provider: model.ProviderGraph, DisplayName: "sam@example.com", CredentialRef: "ms", Enabled: true})
+	_, _ = s.UpsertCalendar(ctx, model.Calendar{AccountID: other.ID, RemoteID: "fam", DisplayName: "Family", Enabled: true})
+
+	got, err := s.ServedCalendars(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Name != "Family" || got[1].Name != "Primary" {
+		t.Fatalf("ServedCalendars = %+v, want Family then Primary, no disabled calendar", got)
+	}
+	if f := got[0]; f.Account != "sam@example.com" || f.CredentialRef != "ms" || f.RemoteID != "fam" || f.Person != "sam" {
+		t.Errorf("Family = %+v", f)
+	}
+}

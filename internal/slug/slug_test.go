@@ -22,3 +22,21 @@ func TestMake(t *testing.T) {
 		t.Error("Person or View prefix wrong")
 	}
 }
+
+func TestCalendar(t *testing.T) {
+	a := Calendar("google-alex-example-com", "family@group.calendar.google.com")
+	if a != Calendar("google-alex-example-com", "family@group.calendar.google.com") {
+		t.Error("Calendar is not deterministic")
+	}
+	if len(a) != len("c-")+10 || a[:2] != "c-" {
+		t.Errorf("Calendar = %q, want c- and 10 hex digits", a)
+	}
+	// The same calendar ID under another account is another calendar, and the
+	// separator keeps ("ab", "c") apart from ("a", "bc").
+	if a == Calendar("ms-graph-alex-example-com", "family@group.calendar.google.com") {
+		t.Error("keys of different accounts collide")
+	}
+	if Calendar("ab", "c") == Calendar("a", "bc") {
+		t.Error("ref and ID run together")
+	}
+}

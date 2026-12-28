@@ -102,6 +102,41 @@ func (s *Store) EnabledCalendars(ctx context.Context) ([]model.Calendar, error) 
 	return scanCalendars(rows)
 }
 
+// ServedCalendar is an enabled calendar with the account it belongs to, for
+// the web view's calendar filter.
+type ServedCalendar struct {
+	ID            int64
+	Name          string
+	RemoteID      string
+	Account       string // the account's display name, its email
+	CredentialRef string
+	Person        string
+}
+
+// ServedCalendars lists the calendars whose events are served: enabled, in an
+// enabled account. Ordered by calendar name, then account.
+func (s *Store) ServedCalendars(ctx context.Context) ([]ServedCalendar, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT c.id, c.display_name, c.remote_id, a.display_name, a.credential_ref, a.person
+		FROM calendars c
+		JOIN accounts a ON a.id = c.account_id
+		WHERE c.enabled = 1 AND a.enabled = 1
+		ORDER BY c.display_name, a.display_name, c.id`)
+	if err != nil {
+		return nil, fmt.Errorf("store: list served calendars: %w", err)
+	}
+	defer rows.Close()
+	var out []ServedCalendar
+	for rows.Next() {
+		var c ServedCalendar
+		if err := rows.Scan(&c.ID, &c.Name, &c.RemoteID, &c.Account, &c.CredentialRef, &c.Person); err != nil {
+			return nil, fmt.Errorf("store: scanning served calendar: %w", err)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // CalendarByID loads one calendar. The scheduler reloads it before each sync so
 // it always uses the freshest sync token.
 func (s *Store) CalendarByID(ctx context.Context, id int64) (model.Calendar, error) {
