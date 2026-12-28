@@ -5,6 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}}</title>
+<script src="{{asset "theme.js"}}"></script>
 <link rel="stylesheet" href="{{asset "app.css"}}">
 </head>
 <body>
@@ -26,6 +27,7 @@
       <a class="layout-toggle{{if .Active}} active{{end}}" href="/{{.Query}}" hx-get="/view{{.Query}}" hx-push-url="/{{.Query}}">{{.Label}}</a>
       {{- end}}
     </span>
+    <button type="button" id="theme-toggle" class="layout-toggle">theme</button>
   </h1>
   <div class="chips">
     <div class="chip-group"><span class="chip-label">Who</span>

@@ -72,6 +72,10 @@ calendar. The filters live in the URL (`?owner=alex&owner=sam&calendar=...`),
 so a filtered week can be bookmarked; calendar keys stay valid across a
 calendar rename. The page updates itself when a sync changes something.
 
+The `theme` button in the header cycles auto, light, and dark. Auto follows
+the device's light or dark setting. The choice is kept in that browser only,
+so each device can pick its own.
+
 ## Filtering
 
 Three layers, applied when occurrences are materialized:

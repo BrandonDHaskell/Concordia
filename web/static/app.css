@@ -1,4 +1,8 @@
+/* Colors come from the variables below: dark by default, light when the page
+   is set to light (data-theme, from theme.js) or left on auto on a device in
+   light mode. Every theme block defines the same variables. */
 :root {
+  color-scheme: dark;
   --bg: #14161a;
   --panel: #1c1f26;
   --panel-2: #232732;
@@ -15,6 +19,60 @@
   --owner-5: #8bd45a;
   --owner-6: #b79cff;
   --owner-7: #5ac8d4;
+
+  --danger-bg: #3a2323;
+  --danger-text: #f0c9c7;
+  --shade: rgba(0, 0, 0, 0.25);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f6f8;
+  --panel: #ffffff;
+  --panel-2: #eceff4;
+  --text: #1b1f26;
+  --muted: #59626f;
+  --line: #d5dae2;
+  --accent: #2563d4;
+
+  --owner-0: #2563d4;
+  --owner-1: #13805f;
+  --owner-2: #a4600f;
+  --owner-3: #9b3b92;
+  --owner-4: #c0342e;
+  --owner-5: #4a7f16;
+  --owner-6: #6448d0;
+  --owner-7: #127f8e;
+
+  --danger-bg: #fdecea;
+  --danger-text: #7f1d18;
+  --shade: rgba(0, 0, 0, 0.06);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --panel-2: #eceff4;
+    --text: #1b1f26;
+    --muted: #59626f;
+    --line: #d5dae2;
+    --accent: #2563d4;
+
+    --owner-0: #2563d4;
+    --owner-1: #13805f;
+    --owner-2: #a4600f;
+    --owner-3: #9b3b92;
+    --owner-4: #c0342e;
+    --owner-5: #4a7f16;
+    --owner-6: #6448d0;
+    --owner-7: #127f8e;
+
+    --danger-bg: #fdecea;
+    --danger-text: #7f1d18;
+    --shade: rgba(0, 0, 0, 0.06);
+  }
 }
 
 * { box-sizing: border-box; }
@@ -59,6 +117,8 @@ header h1 a { color: inherit; text-decoration: none; }
 .layout-toggle.disabled { opacity: .4; cursor: default; }
 .layout-toggle.disabled:hover { border-color: var(--line); color: var(--muted); }
 .layouts { display: inline-flex; gap: 6px; }
+button.layout-toggle { font: inherit; font-size: 13px; background: none; cursor: pointer; }
+#theme-toggle { margin-left: auto; }
 .chip-detail { color: var(--muted); font-size: 12px; margin-left: 2px; }
 .chip-detail::before { content: "· "; }
 
@@ -97,9 +157,9 @@ header h1 a { color: inherit; text-decoration: none; }
   max-width: 900px;
   padding: 8px 12px;
   border-radius: 8px;
-  background: #3a2323;
+  background: var(--danger-bg);
   border: 1px solid var(--owner-4);
-  color: #f0c9c7;
+  color: var(--danger-text);
   font-size: 14px;
 }
 .degraded-cal {
@@ -107,7 +167,7 @@ header h1 a { color: inherit; text-decoration: none; }
   margin-left: 6px;
   padding: 1px 7px;
   border-radius: 4px;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--shade);
   cursor: help;
 }
 
