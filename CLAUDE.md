@@ -5,8 +5,7 @@ Guidance for Claude Code working in this repository.
 ## What this is
 
 Concordia is a read-only household calendar aggregator. It pulls events from
-Google Calendar and Microsoft Graph (iCloud CalDAV is in progress, not yet
-usable), normalizes them into one SQLite store, and serves them back as
+Google Calendar, Microsoft Graph, and iCloud CalDAV, normalizes them into one SQLite store, and serves them back as
 filterable CalDAV collections, ICS feeds, and a live web view. It runs as a
 single systemd service on a LAN host. See `docs/PROJECT_OUTLINE.md` for the
 full design.
@@ -122,12 +121,14 @@ cmd/concordiad                       wiring only: config, providers, servers
   delta), or every recurring event is stored untitled and recurring all-day
   events become timed. Graph throttles per mailbox, honor `Retry-After`
   exactly.
-- **iCloud.** The provider is in `internal/provider/caldav` and the
-  normalizer in `internal/normalize/ical.go`, but it is not wired in yet:
-  config still rejects `provider = "icloud"` at startup. CalDAV over
-  `caldav.icloud.com` with an app-specific password, `sync-collection`
-  REPORT for deltas, and a full `calendar-query` on a `valid-sync-token`
-  precondition failure. Every request goes through a transport that refuses
+- **iCloud.** `internal/provider/caldav`, normalized by
+  `internal/normalize/ical.go`. CalDAV over `caldav.icloud.com` with an
+  app-specific password (stored by `concordiad auth icloud` as an
+  `auth.AppPassword`, which never prints the password), `sync-collection`
+  REPORT for deltas, and a full `calendar-query` when iCloud answers `403`
+  with `valid-sync-token`. Discovery names a partition host
+  (`pNN-caldav.icloud.com`); calendar remote ids are paths so they survive a
+  partition move. Every request goes through a transport that refuses
   any method but PROPFIND and REPORT and any host outside the endpoint's
   domain; keep it that way. One CalDAV resource (href) holds a recurring
   master and its overrides, so several event rows share a remote id: a

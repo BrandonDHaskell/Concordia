@@ -1,7 +1,8 @@
 # Provider credential setup
 
-Per-provider steps to get Concordia read access to a calendar account. All
-scopes are read-only; Concordia never writes upstream.
+Per-provider steps to get Concordia read access to a calendar account. Google
+and Microsoft scopes are read-only, and iCloud requests are limited to reads in
+code; Concordia never writes upstream.
 
 ## Google
 
@@ -195,4 +196,108 @@ add `--provider ms-graph` to `sync-once`.
 
 ## iCloud
 
-Not yet implemented (milestone M1 was deferred).
+iCloud is read over CalDAV with an app-specific password. There is no app to
+register and no client secret.
+
+### 1. Create an app-specific password
+
+App-specific passwords need two-factor authentication on the Apple Account.
+
+1. Sign in at account.apple.com.
+2. Sign-In and Security > App-Specific Passwords > Generate an app-specific
+   password. Give it a label such as `Concordia`.
+3. Keep the window open: Apple shows the password once, as four groups of
+   four letters (`xxxx-xxxx-xxxx-xxxx`). It goes straight into
+   `concordiad auth icloud` in step 3 and nowhere else.
+
+An account can hold up to 25 app-specific passwords, and each can be revoked
+on its own from the same page. Changing or resetting the Apple Account
+password revokes all of them: sync then fails with "credentials rejected" and
+the account needs step 3 again with a new one.
+
+The password is not limited to calendars. It opens the whole account (mail,
+contacts, calendars, with write access), and Apple has no read-only kind.
+Concordia itself only reads: every request goes through a transport that
+refuses any method other than `PROPFIND` and `REPORT`, and any host outside
+the endpoint's domain, before anything is sent. The stored password is as
+sensitive as the account, so keep the `tokens/` directory out of any backup
+set and readable only by the service user.
+
+### 2. Configure
+
+```toml
+[[account]]
+person    = "sam"
+provider  = "icloud"
+email     = "sam@example.com"   # the Apple Account email
+calendars = ["Home", "Family"]
+```
+
+`email` is the Apple Account's email, which is also the CalDAV username. No
+`[icloud]` section is needed. `[icloud] endpoint` exists only to point
+Concordia at a local test server; it must be `https`, or `http` to a loopback
+address.
+
+### 3. Sign in
+
+```
+concordiad auth icloud --account sam@example.com
+```
+
+The command asks for the app-specific password without echoing it, then:
+
+1. signs in at `caldav.icloud.com` and finds the account's calendar home,
+2. lists the account's calendars,
+3. only if both worked, writes the password to
+   `<state-dir>/tokens/icloud-<email slug>.json` with 0600 perms,
+4. prints every calendar with its id, marked included or not included, and
+   records the included ones in the database.
+
+A wrong password, or the Apple Account password instead of an app-specific
+one, is rejected and nothing is saved. The prompt needs a terminal and
+refuses a password piped in, so over SSH use `ssh -t`. There is no browser
+step, so none of the callback handling Google and Microsoft need applies.
+
+To replace the password (for example after an Apple Account password change),
+run the same command again. Once iCloud has rejected the old one, the running
+daemon reloads the stored password at its next sync, so no restart is needed.
+
+### 4. Sync
+
+```
+concordiad sync-once --account sam@example.com
+```
+
+The first sync of a calendar reads its sync token, then fetches every event
+with an instance in the window. Later syncs fetch only what changed since the
+token.
+
+### Notes and traps
+
+- Discovery starts at `caldav.icloud.com`, which names the account's
+  partition host (`pNN-caldav.icloud.com`) as its calendar home. A calendar's
+  id is its path on that host (`/<number>/calendars/<id>/`), not the full
+  URL, so it does not change if Apple moves the account to another partition.
+- Only calendars that can hold events are listed. Reminders lists are
+  skipped. Subscribed calendars (holidays, sports, any `webcal` subscription
+  added in Calendar) are not CalDAV calendars and are never listed: subscribe
+  to their URL in the client directly.
+- Deltas use the `sync-collection` REPORT. iCloud refuses a token it no
+  longer accepts with `403` and `<valid-sync-token/>`, and Concordia then does
+  a full window resync automatically. A truncated result (`507` on the
+  collection) is continued from the token it returns.
+- Changed events are fetched in batches with `calendar-multiget`. One deleted
+  between the change report and the fetch is treated as deleted.
+- One iCloud event file holds a recurring series and all its single-instance
+  edits ("this event only"). Concordia stores the series and each edit as
+  separate rows that share the file's id. Deleting the series removes them
+  all, and undoing an edit in Calendar removes its row at the next sync.
+- iCloud sends standard IANA time zone names with full `VTIMEZONE`
+  definitions. Concordia keeps the zone name so repeating events stay
+  correct across DST. A non-standard `TZID` is mapped to an IANA zone where
+  possible (from the `TZID`, the definition's `X-LIC-LOCATION`, or a trailing
+  `Area/City`), and only otherwise read at the definition's fixed standard
+  offset.
+- `503` or `429` honor `Retry-After` exactly, the same as Graph: a wait of up
+  to two minutes is slept through, a longer one pauses the account until it
+  has elapsed.
