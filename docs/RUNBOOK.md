@@ -220,6 +220,11 @@ That is enough when the release added no migration (no new file under
 against a schema it does not know: also restore the snapshot taken before the
 upgrade, following [Restore](#restore), before starting the old binary.
 
+v1.0 squashed the earlier migrations into one file. A database created by v1.0
+or later cannot be opened by a binary from before v1.0, which tries to apply
+migrations the database already has and stops at startup. An install that was
+upgraded to v1.0 from an earlier version is not affected.
+
 ## Backup and restore
 
 ### What is backed up
