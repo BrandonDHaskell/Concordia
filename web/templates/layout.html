@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}}</title>
 <script src="{{asset "theme.js"}}"></script>
+<script src="{{asset "filters.js"}}"></script>
 <link rel="stylesheet" href="{{asset "app.css"}}">
 </head>
 <body>
@@ -19,37 +20,29 @@
 {{- end}}
 
 {{define "view" -}}
-<header>
-  <h1>
-    <a href="/" hx-get="/view" hx-push-url="/">Concordia</a>
-    <span class="layouts">
-      {{- range .Layouts}}
-      <a class="layout-toggle{{if .Active}} active{{end}}" href="/{{.Query}}" hx-get="/view{{.Query}}" hx-push-url="/{{.Query}}">{{.Label}}</a>
-      {{- end}}
-    </span>
-    <button type="button" id="theme-toggle" class="layout-toggle">theme</button>
-  </h1>
-  <div class="chips">
-    <div class="chip-group"><span class="chip-label">Who</span>
-      {{- range .Chips.Owners}}{{template "chip" .}}{{end -}}
-    </div>
-    {{- if .Chips.Calendars}}
-    <div class="chip-group"><span class="chip-label">Calendar</span>
-      {{- range .Chips.Calendars}}{{template "chip" .}}{{end -}}
-    </div>
+<header class="topbar">
+  <h1><a href="/" hx-get="/view" hx-push-url="/">Concordia</a></h1>
+  <nav class="layouts" aria-label="Layout">
+    {{- range .Layouts}}
+    <a class="layout-toggle{{if .Active}} active{{end}}" href="/{{.Query}}" hx-get="/view{{.Query}}" hx-push-url="/{{.Query}}">{{.Label}}</a>
     {{- end}}
-    {{- if .Chips.Views}}
-    <div class="chip-group"><span class="chip-label">View</span>
-      {{- range .Chips.Views}}{{template "chip" .}}{{end -}}
-    </div>
-    {{- end}}
-    {{- if .Chips.Tags}}
-    <div class="chip-group"><span class="chip-label">Tag</span>
-      {{- range .Chips.Tags}}{{template "chip" .}}{{end -}}
-    </div>
-    {{- end}}
-  </div>
+  </nav>
+  <button type="button" id="filters-toggle" class="layout-toggle{{if .Active}} active{{end}}" aria-controls="filters" aria-expanded="false">filters{{with .Active}} &middot; {{.}}{{end}}</button>
 </header>
+<div class="page">
+<aside id="filters" class="filters" aria-label="Filters">
+  {{- if .Active}}
+  <a class="clear-filters" href="/{{.ClearQuery}}" hx-get="/view{{.ClearQuery}}" hx-push-url="/{{.ClearQuery}}">clear {{.Active}} filter{{if gt .Active 1}}s{{end}}</a>
+  {{- end}}
+  {{- range .Chips.Groups}}
+  <section class="chip-group">
+    <h2 class="chip-label">{{.Label}}</h2>
+    {{- range .Chips}}{{template "chip" .}}{{end}}
+  </section>
+  {{- end}}
+  <div class="filters-foot"><button type="button" id="theme-toggle" class="layout-toggle">theme</button></div>
+</aside>
+<div class="content">
 {{- if .Degraded}}
 <div class="degraded">
   {{len .Degraded}} calendar{{if gt (len .Degraded) 1}}s{{end}} not syncing:
@@ -59,13 +52,14 @@
 <main{{if .Week}} class="wide"{{end}}>
 {{- if .Week}}{{template "week" .Week}}{{else if .Columns}}{{template "columns" .Days}}{{else}}{{template "agenda" .Agenda}}{{end -}}
 </main>
+</div>
+</div>
 {{- end}}
 
 {{define "chip" -}}
 <a class="chip{{if .Active}} active{{end}}{{with .Class}} {{.}}{{end}}"
-   href="/{{.Query}}" hx-get="/view{{.Query}}" hx-push-url="/{{.Query}}">
-{{- if .Class}}<span class="dot"></span>{{end}}{{.Label}}{{with .Detail}}<span class="chip-detail">{{.}}</span>{{end -}}
-</a>
+   href="/{{.Query}}" hx-get="/view{{.Query}}" hx-push-url="/{{.Query}}"{{if .Active}} aria-current="true"{{end}}>
+{{- if .Class}}<span class="dot"></span>{{end}}<span class="chip-text">{{.Label}}{{with .Detail}}<span class="chip-detail">{{.}}</span>{{end}}</span></a>
 {{- end}}
 
 {{define "agenda" -}}
