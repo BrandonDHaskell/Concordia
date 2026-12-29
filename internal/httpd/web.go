@@ -122,6 +122,25 @@ func (f filter) toggled(param, value string) filter {
 	return f
 }
 
+// cleared returns f without its owner, calendar, tag, and view filters,
+// keeping the layout and the window it shows.
+func (f filter) cleared() filter {
+	f.Owners, f.Calendars, f.Tag, f.View = nil, nil, "", ""
+	return f
+}
+
+// active counts the filters f applies.
+func (f filter) active() int {
+	n := len(f.Owners) + len(f.Calendars)
+	if f.Tag != "" {
+		n++
+	}
+	if f.View != "" {
+		n++
+	}
+	return n
+}
+
 // withLayout returns f showing layout.
 func (f filter) withLayout(layout string) filter {
 	f.Layout = layout
@@ -144,8 +163,12 @@ type pageData struct {
 	Week     *weekData // set for the week layout
 	Degraded []store.CalendarStatus
 	Chips    chipSet
-	Agenda   agendaData
-	Days     []dayColumns
+	// Active counts the filters in use, for the filters button on narrow
+	// screens, where the panel is folded away; ClearQuery turns them all off.
+	Active     int
+	ClearQuery string
+	Agenda     agendaData
+	Days       []dayColumns
 }
 
 type dayColumns struct {
@@ -166,6 +189,25 @@ type chipSet struct {
 	Calendars []chip
 	Views     []chip
 	Tags      []chip
+}
+
+// chipGroup is one titled list of chips in the filters panel.
+type chipGroup struct {
+	Label string
+	Chips []chip
+}
+
+// Groups lists the chip groups in panel order, leaving out empty ones.
+func (cs chipSet) Groups() []chipGroup {
+	var out []chipGroup
+	for _, g := range []chipGroup{
+		{"Who", cs.Owners}, {"Calendar", cs.Calendars}, {"View", cs.Views}, {"Tag", cs.Tags},
+	} {
+		if len(g.Chips) > 0 {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 type chip struct {
@@ -279,6 +321,9 @@ func (s *Server) renderWeb(w http.ResponseWriter, r *http.Request, tmpl string) 
 		Columns:  f.Layout == "columns",
 		Degraded: degraded,
 		Chips:    s.buildChips(f, tagSet, cals),
+
+		Active:     f.active(),
+		ClearQuery: f.cleared().query(),
 	}
 	switch f.Layout {
 	case "":

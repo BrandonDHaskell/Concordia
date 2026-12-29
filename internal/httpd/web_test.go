@@ -108,7 +108,7 @@ func TestViewFragmentIsNotFullPage(t *testing.T) {
 	if strings.Contains(body, "<!doctype html>") {
 		t.Errorf("/view returned a full page:\n%s", body[:120])
 	}
-	if !strings.Contains(body, "<header>") || !strings.Contains(body, "Standup") {
+	if !strings.Contains(body, `<header class="topbar">`) || !strings.Contains(body, "Standup") {
 		t.Errorf("/view fragment incomplete")
 	}
 }
@@ -202,5 +202,67 @@ func TestEmptyWindow(t *testing.T) {
 	// Nothing is scheduled for today (events start tomorrow).
 	if !strings.Contains(body, "Nothing scheduled") {
 		t.Errorf("empty window should show the empty state:\n%s", body)
+	}
+}
+
+func TestFiltersPanel(t *testing.T) {
+	s := webServer(t)
+
+	// No filter on: the button shows no count and there is nothing to clear.
+	plain := do(t, s, http.MethodGet, "/view?layout=list", nil).Body.String()
+	if !strings.Contains(plain, `aria-controls="filters" aria-expanded="false">filters</button>`) {
+		t.Errorf("filters button wrong with no filter on:\n%s", plain)
+	}
+	if strings.Contains(plain, "clear-filters") {
+		t.Error("clear link shown with no filter on")
+	}
+
+	// Two filters on: the button counts them, and the clear link drops both
+	// but keeps the layout.
+	on := do(t, s, http.MethodGet, "/view?layout=list&owner=sam&tag=kids", nil).Body.String()
+	for _, want := range []string{
+		`id="filters-toggle" class="layout-toggle active"`,
+		`>filters &middot; 2</button>`,
+		`href="/?layout=list" hx-get="/view?layout=list" hx-push-url="/?layout=list">clear 2 filters</a>`,
+		`aria-current="true"`,
+	} {
+		if !strings.Contains(on, want) {
+			t.Errorf("filters panel missing %q", want)
+		}
+	}
+
+	// The groups come in panel order, and the theme button sits in the panel.
+	idx := func(sub string) int { return strings.Index(on, sub) }
+	who, cal, view, tag := idx(`chip-label">Who<`), idx(`chip-label">Calendar<`), idx(`chip-label">View<`), idx(`chip-label">Tag<`)
+	if who < 0 || !(who < cal && cal < view && view < tag) {
+		t.Errorf("groups out of order: who=%d calendar=%d view=%d tag=%d", who, cal, view, tag)
+	}
+	if theme := idx(`id="theme-toggle"`); theme < tag || theme > idx("</aside>") {
+		t.Error("theme button not at the foot of the filters panel")
+	}
+}
+
+func TestFiltersScriptLoadsInHead(t *testing.T) {
+	s := webServer(t)
+	page := do(t, s, http.MethodGet, "/", nil).Body.String()
+	// It must run before the first paint, so a saved open panel does not
+	// flash closed on load.
+	js := strings.Index(page, `<script src="/static/filters.js?v=`)
+	if js < 0 || js > strings.Index(page, "</head>") {
+		t.Error("filters.js must load in <head>")
+	}
+	if rec := do(t, s, http.MethodGet, "/static/filters.js", nil); rec.Code != http.StatusOK {
+		t.Errorf("filters.js status = %d", rec.Code)
+	}
+}
+
+func TestChipGroupsSkipEmpty(t *testing.T) {
+	cs := chipSet{Owners: []chip{{Label: "alex"}}, Tags: []chip{{Label: "work"}}}
+	var got []string
+	for _, g := range cs.Groups() {
+		got = append(got, g.Label)
+	}
+	if strings.Join(got, ",") != "Who,Tag" {
+		t.Errorf("groups = %v, want [Who Tag]", got)
 	}
 }
