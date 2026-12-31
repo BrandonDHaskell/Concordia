@@ -76,6 +76,12 @@ concordiad auth google --account alex@example.com
 Copy the names you want into the account's `calendars` list. Until it lists
 at least one, nothing is synced for the account.
 
+Use the names this command prints, not the ones Google Calendar's web page
+shows. The page labels the account's main calendar with the owner's name, but
+the API names it by the account's email, so list it as `alex@example.com`. An
+entry that matches nothing is logged at every start as `calendars entry
+matches no calendar of the account`, and that calendar is not synced.
+
 If you run this over SSH without a local browser, forward the loopback port the
 command prints, or run it on a workstation that shares the config and state
 directory.

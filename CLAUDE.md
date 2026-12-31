@@ -177,7 +177,9 @@ Cases that must stay covered:
   gets a timeout.
 - Migrations are numbered, forward-only, embedded with `go:embed`. Never edit
   a migration that has been merged (any install may have applied it), add a
-  new one.
+  new one. `0001_init` is the v1.0 baseline, which squashed the earlier
+  `0001` to `0006`; installs from before it keep those rows in
+  `schema_migrations` and skip it by name. The next change is `0002`.
 - Config is TOML, loaded once at startup, validated eagerly. A malformed
   config fails at boot rather than at first sync.
 - SQLite in WAL mode, `busy_timeout` set, foreign keys on, `secure_delete`
